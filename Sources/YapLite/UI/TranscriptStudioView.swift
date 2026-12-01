@@ -285,13 +285,18 @@ struct TranscriptStudioView: View {
                     .disabled(isSummarizing || session.plainText.isEmpty)
                 }
 
-                // Compact Copy Menu (fixedSize prevents stretching across the header)
-                Menu {
-                    copyMenuActions(for: session)
-                    Divider()
-                    Button("Export Markdown file") {
-                        exportMarkdownBundle(for: session)
-                    }
+                // Compact Copy Button (uses native NSMenu so AppKit never draws an NSPopUpButton focus ring)
+                Button {
+                    presentNativeExportMenu(
+                        session: session,
+                        providerShortName: viewModel.notesCLIProvider.shortName,
+                        includeRowManagementActions: false,
+                        onCopyFeedback: { showCopiedBadge($0) },
+                        onRegenerateAI: { viewModel.generateGeminiNotes(for: session.id) },
+                        onExportMarkdown: { exportMarkdownBundle(for: session) },
+                        onRevealFinder: { viewModel.revealAudioInFinder(for: session) },
+                        onDelete: { viewModel.deleteSession(session) }
+                    )
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "doc.on.doc")
@@ -311,8 +316,8 @@ struct TranscriptStudioView: View {
                             .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
                     )
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
             }
             .padding(.horizontal, 20)
             .frame(height: 44)
@@ -719,17 +724,25 @@ private struct SessionTableRowView: View {
     }
 
     private var exportMenuButton: some View {
-        Menu {
-            rowContextMenuItems
+        Button {
+            presentNativeExportMenu(
+                session: session,
+                providerShortName: providerShortName,
+                includeRowManagementActions: true,
+                onCopyFeedback: onCopyFeedback,
+                onRegenerateAI: onRegenerateAI,
+                onExportMarkdown: onExportMarkdown,
+                onRevealFinder: onRevealFinder,
+                onDelete: onDelete
+            )
         } label: {
             Image(systemName: "square.and.arrow.up")
                 .font(.system(size: 12.5, weight: .regular))
                 .foregroundStyle(YapTheme.inkMuted)
                 .frame(width: 24, height: 24)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
         .help("Copy or export")
     }
 
@@ -826,6 +839,107 @@ private struct SessionTableRowView: View {
             onDelete()
         }
     }
+}
+
+// MARK: - Native Focusless Action Menu Helper
+
+private final class ClosureMenuActionTarget: NSObject {
+    static let shared = ClosureMenuActionTarget()
+    var handlers: [Int: () -> Void] = [:]
+    private var nextTag = 1
+
+    func makeItem(title: String, enabled: Bool = true, action: @escaping () -> Void) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: enabled ? #selector(invoke(_:)) : nil, keyEquivalent: "")
+        if enabled {
+            let tag = nextTag
+            nextTag += 1
+            handlers[tag] = action
+            item.tag = tag
+            item.target = self
+        } else {
+            item.isEnabled = false
+        }
+        return item
+    }
+
+    @objc private func invoke(_ sender: NSMenuItem) {
+        let handler = handlers[sender.tag]
+        handlers.removeAll()
+        handler?()
+    }
+}
+
+@MainActor
+private func presentNativeExportMenu(
+    session: RecordingSession,
+    providerShortName: String,
+    includeRowManagementActions: Bool,
+    onCopyFeedback: @escaping (String) -> Void,
+    onRegenerateAI: @escaping () -> Void,
+    onExportMarkdown: @escaping () -> Void,
+    onRevealFinder: @escaping () -> Void,
+    onDelete: @escaping () -> Void
+) {
+    let target = ClosureMenuActionTarget.shared
+    target.handlers.removeAll()
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+
+    menu.addItem(target.makeItem(title: "Copy transcript only") {
+        AutoPasteService.copyToClipboard(session.plainText)
+        onCopyFeedback("Copied transcript")
+    })
+    menu.addItem(target.makeItem(title: "Copy transcript with speakers") {
+        AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: false))
+        onCopyFeedback("Copied with speakers")
+    })
+    menu.addItem(target.makeItem(title: "Copy transcript with timestamps") {
+        AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: true))
+        onCopyFeedback("Copied with timestamps")
+    })
+
+    menu.addItem(.separator())
+
+    if let notes = session.geminiNotes, !notes.isEmpty {
+        menu.addItem(target.makeItem(title: "Copy notes only") {
+            AutoPasteService.copyToClipboard(notes)
+            onCopyFeedback("Copied notes")
+        })
+        menu.addItem(target.makeItem(title: "Copy notes and transcript") {
+            AutoPasteService.copyToClipboard(session.combinedNotesAndTranscript)
+            onCopyFeedback("Copied notes + transcript")
+        })
+    } else {
+        menu.addItem(target.makeItem(title: "Copy notes only (none yet)", enabled: false) {})
+    }
+
+    menu.addItem(.separator())
+
+    menu.addItem(target.makeItem(title: "Export Markdown file") {
+        onExportMarkdown()
+    })
+
+    if includeRowManagementActions {
+        menu.addItem(target.makeItem(
+            title: session.geminiNotes == nil ? "Summarize with \(providerShortName)" : "Regenerate notes"
+        ) {
+            onRegenerateAI()
+        })
+
+        if session.audioFileName != nil {
+            menu.addItem(target.makeItem(title: "Reveal audio file in Finder") {
+                onRevealFinder()
+            })
+        }
+
+        menu.addItem(.separator())
+
+        menu.addItem(target.makeItem(title: "Delete recording") {
+            onDelete()
+        })
+    }
+
+    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
 }
 
 // MARK: - Draggable Hairline Divider
