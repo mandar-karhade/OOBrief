@@ -14,7 +14,7 @@ final class FloatingPillWindowController {
         if panel == nil {
             let hosting = NSHostingView(rootView: FloatingRecordingPillView(viewModel: viewModel))
             let newPanel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 320, height: 52),
+                contentRect: NSRect(x: 0, y: 0, width: 320, height: 48),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -42,8 +42,8 @@ final class FloatingPillWindowController {
     private func positionNearBottomCenter() {
         guard let panel, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame
-        let width: CGFloat = 330
-        let height: CGFloat = 54
+        let width: CGFloat = 320
+        let height: CGFloat = 48
         let x = visible.midX - (width / 2)
         let y = visible.minY + 36
         panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
@@ -59,13 +59,14 @@ struct FloatingRecordingPillView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(primaryLabel)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 12.5, weight: .medium, design: viewModel.isRecording ? .monospaced : .default))
+                    .monospacedDigit()
+                    .foregroundStyle(YapTheme.inkPrimary)
                     .lineLimit(1)
 
                 Text(secondaryLabel)
-                    .font(.system(size: 10.5, weight: .regular))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(YapTheme.inkMuted)
                     .lineLimit(1)
             }
 
@@ -81,25 +82,28 @@ struct FloatingRecordingPillView: View {
                 Button {
                     viewModel.toggleRecordingFromUI()
                 } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color.red))
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(Color.white)
+                        .frame(width: 8, height: 8)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(YapTheme.ember)
+                        )
                 }
                 .buttonStyle(.plain)
-                .help("Stop & Transcribe (\(viewModel.hotkeyPreset.displayString))")
+                .focusEffectDisabled()
+                .help("Stop & transcribe (\(viewModel.hotkeyPreset.displayString))")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(width: 330, height: 50)
+        .padding(.horizontal, 12)
+        .frame(width: 320, height: 48)
         .background(
-            Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(YapTheme.deepSurface)
                 .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
                 )
         )
     }
@@ -108,22 +112,22 @@ struct FloatingRecordingPillView: View {
     private var statusIndicator: some View {
         if viewModel.isRecording {
             Circle()
-                .fill(Color.red)
-                .frame(width: 10, height: 10)
+                .fill(YapTheme.ember)
+                .frame(width: 8, height: 8)
         } else if viewModel.isBusy {
             ProgressView()
                 .controlSize(.small)
-                .frame(width: 16, height: 16)
+                .frame(width: 14, height: 14)
         } else {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .font(.system(size: 14))
+            Circle()
+                .fill(YapTheme.positive)
+                .frame(width: 8, height: 8)
         }
     }
 
     private var primaryLabel: String {
         if viewModel.isRecording {
-            return "Recording \(TranscriptSegmentRecord.formatTimestamp(viewModel.recordingElapsed))"
+            return TranscriptSegmentRecord.formatCompactTimestamp(viewModel.recordingElapsed)
         }
         if viewModel.isBusy {
             return viewModel.statusHeadline
@@ -134,9 +138,9 @@ struct FloatingRecordingPillView: View {
     private var secondaryLabel: String {
         if viewModel.isRecording {
             if viewModel.backgroundChunksDone > 0 {
-                return "\(viewModel.captureMode.title) • \(viewModel.backgroundChunksDone) chunk\(viewModel.backgroundChunksDone == 1 ? "" : "s") done"
+                return "\(viewModel.captureMode.title) · \(viewModel.backgroundChunksDone)w done"
             }
-            return "\(viewModel.captureMode.title) • \(viewModel.hotkeyPreset.displayString) to finish"
+            return "\(viewModel.captureMode.title) · \(viewModel.hotkeyPreset.displayString)"
         }
         return viewModel.statusDetail
     }
@@ -150,24 +154,23 @@ struct AudioMiniBars: View {
     var body: some View {
         HStack(spacing: 3) {
             if mode.usesMicrophone {
-                MeterCapsule(level: micLevel, tint: .orange)
+                MeterBar(level: micLevel)
             }
             if mode.usesSystemAudio {
-                MeterCapsule(level: sysLevel, tint: .cyan)
+                MeterBar(level: sysLevel)
             }
         }
     }
 }
 
-private struct MeterCapsule: View {
+private struct MeterBar: View {
     let level: Float
-    let tint: Color
 
     var body: some View {
-        let clamped = CGFloat(max(0.15, min(1.0, level)))
-        RoundedRectangle(cornerRadius: 2)
-            .fill(tint)
-            .frame(width: 4, height: 6 + 18 * clamped)
+        let clamped = CGFloat(max(0.18, min(1.0, level)))
+        RoundedRectangle(cornerRadius: 1.5)
+            .fill(clamped > 0.75 ? YapTheme.ember : YapTheme.inkPrimary.opacity(0.8))
+            .frame(width: 3, height: 6 + 16 * clamped)
             .animation(.easeOut(duration: 0.08), value: clamped)
     }
 }

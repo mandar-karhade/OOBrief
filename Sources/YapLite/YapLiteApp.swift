@@ -26,9 +26,9 @@ struct YapLiteApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("YapLite Transcript Studio", id: "studio") {
+        Window("YapLite", id: "studio") {
             TranscriptStudioView(viewModel: viewModel)
         }
-        .defaultSize(width: 980, height: 600)
+        .defaultSize(width: 1060, height: 640)
     }
 }

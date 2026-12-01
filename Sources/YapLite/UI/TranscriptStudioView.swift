@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 private enum DetailTabMode: String, CaseIterable, Identifiable {
     case transcript = "Transcript"
-    case notes = "AI Notes"
+    case notes = "Notes"
 
     var id: String { rawValue }
 }
@@ -22,7 +22,7 @@ struct TranscriptStudioView: View {
     @State private var showingSettings: Bool = false
     @State private var detailTab: DetailTabMode = .transcript
     /// Default 1/3 table — 2/3 transcript split when a row is active.
-    @State private var splitRatio: CGFloat = 0.34
+    @State private var splitRatio: CGFloat = 0.35
     @State private var editingSpeakerKey: String? = nil
     @State private var speakerAliasDraft: String = ""
     @State private var copiedBadgeText: String? = nil
@@ -50,7 +50,9 @@ struct TranscriptStudioView: View {
         VStack(spacing: 0) {
             if let err = viewModel.errorMessage {
                 errorBanner(err)
-                Divider()
+                Rectangle()
+                    .fill(YapTheme.hairline)
+                    .frame(height: 1)
             }
 
             if viewModel.sessions.isEmpty {
@@ -58,8 +60,8 @@ struct TranscriptStudioView: View {
             } else {
                 GeometryReader { geo in
                     let isDrawerOpen = (openSession != nil)
-                    let minTableW: CGFloat = 310
-                    let minDetailW: CGFloat = 380
+                    let minTableW: CGFloat = 356
+                    let minDetailW: CGFloat = 420
                     let clampedTableW = min(
                         max(minTableW, geo.size.width * splitRatio),
                         max(minTableW, geo.size.width - minDetailW)
@@ -74,30 +76,31 @@ struct TranscriptStudioView: View {
                             DraggableSplitDivider { deltaX in
                                 let currentPx = geo.size.width * splitRatio
                                 let updatedRatio = (currentPx + deltaX) / max(geo.size.width, 1)
-                                splitRatio = min(0.68, max(0.28, updatedRatio))
+                                splitRatio = min(0.64, max(0.32, updatedRatio))
                             }
 
                             detailDrawerPane(session)
                                 .frame(
-                                    width: max(0, geo.size.width - activeTableWidth - 7),
+                                    width: max(0, geo.size.width - activeTableWidth - 5),
                                     height: geo.size.height
                                 )
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                                .transition(.opacity)
                         }
                     }
-                    .animation(.spring(response: 0.25, dampingFraction: 0.88), value: viewModel.selectedSessionID)
+                    .animation(.easeOut(duration: 0.18), value: viewModel.selectedSessionID)
                 }
             }
         }
-        .searchable(text: $searchQuery, prompt: "Search transcripts & notes")
+        .background(YapTheme.deepSurface)
+        .searchable(text: $searchQuery, prompt: "Search")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     viewModel.toggleRecordingFromUI()
                 } label: {
                     Label(
-                        viewModel.isRecording ? "Stop (\(TranscriptSegmentRecord.formatTimestamp(viewModel.recordingElapsed)))" : "Record",
-                        systemImage: viewModel.isRecording ? "stop.circle.fill" : "record.circle"
+                        viewModel.isRecording ? "Stop (\(TranscriptSegmentRecord.formatCompactTimestamp(viewModel.recordingElapsed)))" : "Record",
+                        systemImage: viewModel.isRecording ? "stop.fill" : "circle.fill"
                     )
                 }
                 .disabled(viewModel.isBusy)
@@ -105,7 +108,7 @@ struct TranscriptStudioView: View {
                 Button {
                     viewModel.importAndTranscribeFile()
                 } label: {
-                    Label("Import Audio", systemImage: "waveform.badge.plus")
+                    Label("Import", systemImage: "waveform.badge.plus")
                 }
                 .disabled(viewModel.isBusy || viewModel.isRecording)
 
@@ -119,7 +122,7 @@ struct TranscriptStudioView: View {
         .sheet(isPresented: $showingSettings) {
             PreferencesSheetView(viewModel: viewModel)
         }
-        .frame(minWidth: 920, minHeight: 540)
+        .frame(minWidth: 960, minHeight: 560)
     }
 
     // MARK: - Main Compact Table (100% width idle, 1/3 width when row selected)
@@ -127,7 +130,10 @@ struct TranscriptStudioView: View {
     private func mainTablePane(isCompact: Bool) -> some View {
         VStack(spacing: 0) {
             tableHeaderBar(isCompact: isCompact)
-            Divider()
+
+            Rectangle()
+                .fill(YapTheme.hairline)
+                .frame(height: 1)
 
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -141,8 +147,8 @@ struct TranscriptStudioView: View {
                             isSummarizing: viewModel.summarizingSessionIDs.contains(session.id),
                             providerShortName: viewModel.notesCLIProvider.shortName,
                             onSelectRow: {
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
-                                    // Clicking back on the same row closes the right pane
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    // Clicking back on the active row closes the right pane
                                     if viewModel.selectedSessionID == session.id {
                                         viewModel.selectedSessionID = nil
                                     } else {
@@ -155,7 +161,7 @@ struct TranscriptStudioView: View {
                                 viewModel.togglePlayback(for: session)
                             },
                             onTriggerAI: {
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                                withAnimation(.easeOut(duration: 0.18)) {
                                     viewModel.selectedSessionID = session.id
                                     detailTab = .notes
                                 }
@@ -164,7 +170,7 @@ struct TranscriptStudioView: View {
                                 }
                             },
                             onRegenerateAI: {
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                                withAnimation(.easeOut(duration: 0.18)) {
                                     viewModel.selectedSessionID = session.id
                                     detailTab = .notes
                                 }
@@ -183,107 +189,142 @@ struct TranscriptStudioView: View {
                                 viewModel.deleteSession(session)
                             }
                         )
-                        Divider()
-                            .opacity(0.45)
+
+                        Rectangle()
+                            .fill(YapTheme.hairline)
+                            .frame(height: 1)
                     }
                 }
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(YapTheme.deepSurface)
     }
 
     private func tableHeaderBar(isCompact: Bool) -> some View {
-        HStack(spacing: isCompact ? 6 : 10) {
-            Text("Date / Time")
-                .frame(width: isCompact ? 94 : 108, alignment: .leading)
+        HStack(spacing: 8) {
+            Text("Date / time")
+                .frame(width: 104, alignment: .leading)
 
             Text("Source")
-                .frame(width: isCompact ? 56 : 68, alignment: .leading)
+                .frame(width: 68, alignment: .leading)
 
             Text("Dur")
-                .frame(width: isCompact ? 40 : 48, alignment: .trailing)
+                .frame(width: 44, alignment: .trailing)
 
             if !isCompact {
                 Text("Spk")
-                    .frame(width: 44, alignment: .trailing)
+                    .frame(width: 48, alignment: .trailing)
 
                 Text("Preview")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 8)
+                    .padding(.leading, 12)
             } else {
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
             }
 
             Text("Actions")
-                .frame(width: isCompact ? 68 : 78, alignment: .trailing)
+                .frame(width: 76, alignment: .trailing)
         }
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, isCompact ? 10 : 14)
-        .padding(.vertical, 8)
-        .background(Color.primary.opacity(0.03))
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(YapTheme.inkMuted)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(YapTheme.deepSurface)
     }
 
-    // MARK: - Right 2/3 Pane (Minimal Top Bar: Transcript | AI Notes + Copy Menu)
+    // MARK: - Right 2/3 Reading Sheet (Quiet Top Bar + Line-by-Line Timestamped Transcript)
 
     private func detailDrawerPane(_ session: RecordingSession) -> some View {
         let isSummarizing = viewModel.summarizingSessionIDs.contains(session.id)
 
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 10) {
-                Picker("", selection: $detailTab) {
-                    ForEach(DetailTabMode.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 176)
+            HStack(alignment: .center, spacing: 12) {
+                QuietSegmentedPicker(
+                    options: DetailTabMode.allCases,
+                    selection: $detailTab,
+                    title: \.rawValue
+                )
 
                 if let badge = copiedBadgeText {
                     Text(badge)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.green)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(YapTheme.positive)
                         .transition(.opacity)
                 }
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 if detailTab == .notes {
                     Button {
                         viewModel.generateGeminiNotes(for: session.id)
                     } label: {
-                        if isSummarizing {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Label(session.geminiNotes == nil ? "Generate" : "Regenerate", systemImage: "sparkles")
+                        HStack(spacing: 6) {
+                            if isSummarizing {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            Text(session.geminiNotes == nil ? "Generate" : "Regenerate")
+                                .font(.system(size: 12, weight: .medium))
                         }
+                        .foregroundStyle(YapTheme.inkPrimary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(YapTheme.card)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                        )
                     }
-                    .controlSize(.small)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .disabled(isSummarizing || session.plainText.isEmpty)
                 }
 
+                // Compact Copy Menu (fixedSize prevents stretching across the header)
                 Menu {
                     copyMenuActions(for: session)
                     Divider()
-                    Button("Export Markdown File (.md)…") {
+                    Button("Export Markdown file") {
                         exportMarkdownBundle(for: session)
                     }
                 } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11.5, weight: .regular))
+                        Text("Copy")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(YapTheme.inkPrimary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(YapTheme.card)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                    )
                 }
-                .controlSize(.small)
+                .menuStyle(.borderlessButton)
+                .fixedSize()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(Color.primary.opacity(0.02))
+            .padding(.horizontal, 20)
+            .frame(height: 44)
+            .background(YapTheme.canvas)
 
-            Divider()
+            Rectangle()
+                .fill(YapTheme.hairline)
+                .frame(height: 1)
 
             switch detailTab {
             case .transcript:
-                compactTranscriptPane(session)
+                lineByLineTranscriptSheet(session)
             case .notes:
                 GeminiNotesPaneView(
                     session: session,
@@ -293,42 +334,42 @@ struct TranscriptStudioView: View {
                 )
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(YapTheme.canvas)
     }
 
     @ViewBuilder
     private func copyMenuActions(for session: RecordingSession) -> some View {
-        Button("Copy Transcript Only (Plain Text)") {
+        Button("Copy transcript only") {
             AutoPasteService.copyToClipboard(session.plainText)
-            showCopiedBadge("Copied plain transcript")
+            showCopiedBadge("Copied transcript")
         }
-        Button("Copy Transcript with Speakers") {
+        Button("Copy transcript with speakers") {
             AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: false))
-            showCopiedBadge("Copied speaker transcript")
+            showCopiedBadge("Copied with speakers")
         }
-        Button("Copy Transcript with Timestamps") {
+        Button("Copy transcript with timestamps") {
             AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: true))
-            showCopiedBadge("Copied timestamped transcript")
+            showCopiedBadge("Copied with timestamps")
         }
 
         Divider()
 
         if let notes = session.geminiNotes, !notes.isEmpty {
-            Button("Copy AI Notes Only (Markdown)") {
+            Button("Copy notes only") {
                 AutoPasteService.copyToClipboard(notes)
-                showCopiedBadge("Copied AI notes")
+                showCopiedBadge("Copied notes")
             }
-            Button("Copy AI Notes + Transcript") {
+            Button("Copy notes and transcript") {
                 AutoPasteService.copyToClipboard(session.combinedNotesAndTranscript)
                 showCopiedBadge("Copied notes + transcript")
             }
         } else {
-            Button("Copy AI Notes Only (None Yet)") {}
+            Button("Copy notes only (none yet)") {}
                 .disabled(true)
         }
     }
 
-    // MARK: - Grouped Speaker Turns + Ultra-Compact Timestamps
+    // MARK: - Grouped Speaker Turns with One Timestamp Per New Line
 
     private func groupTurns(for session: RecordingSession) -> [SpeakerTurnGroup] {
         var groups: [SpeakerTurnGroup] = []
@@ -350,97 +391,90 @@ struct TranscriptStudioView: View {
         return groups
     }
 
-    private func compactTranscriptPane(_ session: RecordingSession) -> some View {
+    private func lineByLineTranscriptSheet(_ session: RecordingSession) -> some View {
         let turns = groupTurns(for: session)
         return ScrollView {
             if turns.isEmpty {
-                Text(session.plainText.isEmpty ? "No speech segments decoded." : session.plainText)
-                    .font(.system(size: 13.5))
-                    .lineSpacing(3.5)
+                Text(session.plainText.isEmpty ? "No speech segments decoded" : session.plainText)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(YapTheme.inkPrimary)
+                    .lineSpacing(4)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(18)
+                    .padding(24)
             } else {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(turns) { turn in
-                        let tint = Self.color(for: turn.speakerId)
+                        let speakerTint = YapTheme.speakerColor(for: turn.speakerId)
                         let popKey = "\(turn.id.uuidString)-\(turn.speakerId)"
 
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Button {
-                                    speakerAliasDraft = session.speakerAliases[turn.speakerId] ?? ""
-                                    editingSpeakerKey = popKey
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Circle()
-                                            .fill(tint)
-                                            .frame(width: 6.5, height: 6.5)
-                                        Text(session.displayName(for: turn.speakerId))
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(tint)
+                        VStack(alignment: .leading, spacing: 8) {
+                            // Speaker header (click to rename)
+                            Button {
+                                speakerAliasDraft = session.speakerAliases[turn.speakerId] ?? ""
+                                editingSpeakerKey = popKey
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(speakerTint)
+                                        .frame(width: 6, height: 6)
+                                    Text(session.displayName(for: turn.speakerId))
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(speakerTint)
+                                    if session.speakerAliases[turn.speakerId] != nil {
+                                        Text(turn.speakerId)
+                                            .font(.system(size: 11, weight: .regular, design: .monospaced))
+                                            .foregroundStyle(YapTheme.inkMuted)
                                     }
                                 }
-                                .buttonStyle(.plain)
-                                .help("Click to rename \(turn.speakerId)")
-                                .popover(
-                                    isPresented: Binding(
-                                        get: { editingSpeakerKey == popKey },
-                                        set: { if !$0 { editingSpeakerKey = nil } }
-                                    )
-                                ) {
-                                    speakerRenamePopover(session: session, speakerId: turn.speakerId)
-                                }
-
-                                Text(TranscriptSegmentRecord.formatCompactTimestamp(turn.startTime))
-                                    .font(.system(size: 10.5, design: .monospaced))
-                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .focusEffectDisabled()
+                            .help("Rename \(turn.speakerId)")
+                            .popover(
+                                isPresented: Binding(
+                                    get: { editingSpeakerKey == popKey },
+                                    set: { if !$0 { editingSpeakerKey = nil } }
+                                )
+                            ) {
+                                speakerRenamePopover(session: session, speakerId: turn.speakerId)
                             }
 
-                            flowingTurnText(turn.segments)
-                                .lineSpacing(3.5)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 10)
-                                .overlay(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 1)
-                                        .fill(tint.opacity(0.35))
-                                        .frame(width: 2)
+                            // Each timestamped utterance sits on its own clean aligned row
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(turn.segments) { segment in
+                                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                        Text(segment.compactStartLabel)
+                                            .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                                            .monospacedDigit()
+                                            .foregroundStyle(YapTheme.inkMuted)
+                                            .frame(width: 40, alignment: .trailing)
+
+                                        Text(segment.text)
+                                            .font(.system(size: 14, weight: .regular))
+                                            .foregroundStyle(YapTheme.inkPrimary)
+                                            .lineSpacing(4)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
                                 }
+                            }
                         }
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
             }
         }
-    }
-
-    private func flowingTurnText(_ segments: [TranscriptSegmentRecord]) -> Text {
-        var combined = Text("")
-        for (idx, seg) in segments.enumerated() {
-            if idx == 0 {
-                combined = combined + Text(seg.text)
-                    .font(.system(size: 13.5))
-            } else {
-                combined = combined
-                    + Text("  \(seg.compactStartLabel) ")
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundColor(.secondary)
-                    + Text(seg.text)
-                        .font(.system(size: 13.5))
-            }
-        }
-        return combined
     }
 
     private func speakerRenamePopover(session: RecordingSession, speakerId: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Rename \(speakerId)")
-                .font(.system(size: 12, weight: .semibold))
-            TextField("e.g. Mandar, Host, Alex", text: $speakerAliasDraft)
+                .font(.system(size: 12, weight: .medium))
+            TextField("Speaker name", text: $speakerAliasDraft)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 190)
+                .frame(width: 192)
                 .onSubmit {
                     viewModel.renameSpeaker(
                         sessionID: session.id,
@@ -471,13 +505,13 @@ struct TranscriptStudioView: View {
     }
 
     private func showCopiedBadge(_ message: String) {
-        withAnimation(.easeInOut(duration: 0.15)) {
-            copiedBadgeText = "✓ \(message)"
+        withAnimation(.easeOut(duration: 0.14)) {
+            copiedBadgeText = message
         }
         Task {
             try? await Task.sleep(nanoseconds: 1_800_000_000)
-            if copiedBadgeText == "✓ \(message)" {
-                withAnimation(.easeInOut(duration: 0.2)) {
+            if copiedBadgeText == message {
+                withAnimation(.easeOut(duration: 0.18)) {
                     copiedBadgeText = nil
                 }
             }
@@ -486,10 +520,12 @@ struct TranscriptStudioView: View {
 
     private func errorBanner(_ err: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(YapTheme.danger)
             Text(err)
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
+                .foregroundStyle(YapTheme.inkPrimary)
             Spacer()
             Button("Dismiss") {
                 viewModel.errorMessage = nil
@@ -497,8 +533,8 @@ struct TranscriptStudioView: View {
             .controlSize(.mini)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color.red.opacity(0.09))
+        .frame(height: 36)
+        .background(YapTheme.danger.opacity(0.10))
     }
 
     private func exportMarkdownBundle(for session: RecordingSession) {
@@ -515,42 +551,63 @@ struct TranscriptStudioView: View {
 
     private var emptyStateView: some View {
         VStack(spacing: 12) {
-            Image(systemName: "waveform.badge.mic")
-                .font(.system(size: 36))
-                .foregroundStyle(.secondary)
-            Text("No Recordings Yet")
-                .font(.system(size: 16, weight: .semibold))
-            Text("Press \(viewModel.hotkeyPreset.displayString) anywhere to capture System Audio + Mic (no BlackHole required),\ndiarize locally with MOSS, and generate structured takeaways & reminders with \(viewModel.notesCLIProvider.shortName) CLI.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
+            Image(systemName: "waveform")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(YapTheme.inkMuted)
+            Text("No recordings yet")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(YapTheme.inkPrimary)
+            Text("Press \(viewModel.hotkeyPreset.displayString) anywhere to capture system audio and microphone locally")
+                .font(.system(size: 13))
+                .foregroundStyle(YapTheme.inkSecondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 480)
+                .frame(maxWidth: 420)
 
-            HStack(spacing: 10) {
-                Button("Start Recording") {
+            HStack(spacing: 8) {
+                Button {
                     viewModel.toggleRecordingFromUI()
+                } label: {
+                    Text("Start recording")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(YapTheme.primaryButtonInk)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(YapTheme.primaryButtonFill)
+                        )
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
 
-                Button("Preferences…") {
+                Button {
                     showingSettings = true
+                } label: {
+                    Text("Preferences")
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(YapTheme.inkPrimary)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(YapTheme.card)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                        )
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
             }
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    static func color(for speakerId: String) -> Color {
-        let palette: [Color] = [.blue, .teal, .orange, .indigo, .mint, .pink, .brown]
-        let digits = speakerId.filter(\.isNumber)
-        let num = max(0, (Int(digits) ?? 1) - 1)
-        return palette[num % palette.count]
+        .background(YapTheme.deepSurface)
     }
 }
 
-// MARK: - Single Compact Table Row
+// MARK: - Single Compact Table Row (36pt grid height, uniform icons, quiet ramp)
 
 private struct SessionTableRowView: View {
     let session: RecordingSession
@@ -575,75 +632,76 @@ private struct SessionTableRowView: View {
         return "\(count) spk"
     }
 
-    private var sourceTint: Color {
-        switch session.captureMode {
-        case .systemAndMic:
-            return .blue
-        case .micOnly:
-            return .orange
-        case .systemOnly:
-            return .cyan
-        }
-    }
-
     var body: some View {
-        HStack(spacing: isCompact ? 6 : 10) {
-            // 1. Compact DD-MM-YY HH:MM
+        HStack(spacing: 8) {
+            // 1. Date / Time (never clips: 104pt fits 14 mono chars cleanly)
             Text(session.compactDateTimeLabel)
-                .font(.system(size: isCompact ? 11 : 12, weight: isSelected ? .semibold : .regular, design: .monospaced))
-                .foregroundStyle(.primary)
+                .font(.system(size: 12, weight: isSelected ? .medium : .regular, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(YapTheme.inkPrimary)
                 .lineLimit(1)
-                .frame(width: isCompact ? 94 : 108, alignment: .leading)
+                .frame(width: 104, alignment: .leading)
 
-            // 2. [Source]
+            // 2. [Source] (quiet uniform mono track tag, never clips at 68pt)
             Text(session.captureMode.compactBracketLabel)
-                .font(.system(size: isCompact ? 10.5 : 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(isSelected ? .primary : sourceTint)
+                .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                .foregroundStyle(isSelected ? YapTheme.inkPrimary : YapTheme.inkSecondary)
                 .lineLimit(1)
-                .frame(width: isCompact ? 56 : 68, alignment: .leading)
+                .frame(width: 68, alignment: .leading)
 
             // 3. Duration
             Text(TranscriptSegmentRecord.formatCompactTimestamp(session.durationSeconds))
-                .font(.system(size: isCompact ? 11 : 12, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .regular, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(YapTheme.inkSecondary)
                 .lineLimit(1)
-                .frame(width: isCompact ? 40 : 48, alignment: .trailing)
+                .frame(width: 44, alignment: .trailing)
 
             // 4. Speakers + Preview (full-width mode)
             if !isCompact {
                 Text(speakerCountLabel)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
+                    .font(.system(size: 12, weight: .regular, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(YapTheme.inkMuted)
+                    .frame(width: 48, alignment: .trailing)
 
                 Text(session.plainText.isEmpty ? session.title : session.plainText)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(YapTheme.inkSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 8)
+                    .padding(.leading, 12)
             } else {
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
             }
 
-            // 5. Action Icons: Export/Copy, Play, AI
-            HStack(spacing: isCompact ? 2 : 5) {
+            // 5. Uniform 24x24 Row Action Icons: Export, Play, Notes
+            HStack(spacing: 2) {
                 exportMenuButton
                 playIconButton
-                aiIconButton
+                notesIconButton
             }
-            .frame(width: isCompact ? 68 : 78, alignment: .trailing)
+            .frame(width: 76, alignment: .trailing)
         }
-        .padding(.horizontal, isCompact ? 10 : 14)
-        .padding(.vertical, 8.5)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
         .background(rowBackground)
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Rectangle()
+                    .fill(YapTheme.ember)
+                    .frame(width: 2)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             onSelectRow()
         }
         .onHover { hovering in
-            isHovered = hovering
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
         }
         .contextMenu {
             rowContextMenuItems
@@ -652,10 +710,10 @@ private struct SessionTableRowView: View {
 
     private var rowBackground: Color {
         if isSelected {
-            return Color.accentColor.opacity(0.18)
+            return YapTheme.raised
         }
         if isHovered {
-            return Color.primary.opacity(0.045)
+            return YapTheme.hover
         }
         return Color.clear
     }
@@ -665,13 +723,14 @@ private struct SessionTableRowView: View {
             rowContextMenuItems
         } label: {
             Image(systemName: "square.and.arrow.up")
-                .font(.system(size: 11.5, weight: .medium))
-                .frame(width: 21, height: 22)
+                .font(.system(size: 12.5, weight: .regular))
+                .foregroundStyle(YapTheme.inkMuted)
+                .frame(width: 24, height: 24)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Copy / Export transcript or AI notes")
+        .help("Copy or export")
     }
 
     private var playIconButton: some View {
@@ -680,90 +739,96 @@ private struct SessionTableRowView: View {
             onTogglePlay()
         } label: {
             Image(systemName: isPlaying ? "stop.fill" : "play.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isPlaying ? Color.red : (hasAudio ? Color.primary : Color.secondary.opacity(0.35)))
-                .frame(width: 21, height: 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(isPlaying ? Color.red.opacity(0.14) : Color.clear)
+                .font(.system(size: 11.5, weight: .regular))
+                .foregroundStyle(
+                    isPlaying
+                        ? YapTheme.ember
+                        : (hasAudio ? YapTheme.inkSecondary : YapTheme.inkMuted.opacity(0.3))
                 )
+                .frame(width: 24, height: 24)
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .disabled(!hasAudio)
-        .help(hasAudio ? (isPlaying ? "Stop playback" : "Play recording") : "No saved audio file")
+        .help(hasAudio ? (isPlaying ? "Stop playback" : "Play audio") : "No audio file saved")
     }
 
-    private var aiIconButton: some View {
+    private var notesIconButton: some View {
         let hasNotes = (session.geminiNotes != nil)
         return Button {
             onTriggerAI()
         } label: {
-            Group {
+            ZStack(alignment: .topTrailing) {
                 if isSummarizing {
                     ProgressView()
                         .controlSize(.mini)
+                        .frame(width: 24, height: 24)
                 } else {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 11.5, weight: hasNotes ? .semibold : .regular))
-                        .foregroundStyle(hasNotes ? Color.teal : Color.secondary)
+                    Image(systemName: "doc.text")
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundStyle(hasNotes ? YapTheme.inkPrimary : YapTheme.inkMuted)
+                        .frame(width: 24, height: 24)
+
+                    if hasNotes {
+                        Circle()
+                            .fill(YapTheme.ember)
+                            .frame(width: 5, height: 5)
+                            .offset(x: -3, y: 4)
+                    }
                 }
             }
-            .frame(width: 21, height: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(hasNotes ? Color.teal.opacity(0.14) : Color.clear)
-            )
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .disabled(isSummarizing || session.plainText.isEmpty)
-        .help(hasNotes ? "View AI Notes (\(providerShortName))" : "Summarize with \(providerShortName) CLI")
+        .help(hasNotes ? "Open notes" : "Summarize with \(providerShortName)")
     }
 
     @ViewBuilder
     private var rowContextMenuItems: some View {
-        Button("Copy Transcript Only (Plain Text)") {
+        Button("Copy transcript only") {
             AutoPasteService.copyToClipboard(session.plainText)
-            onCopyFeedback("Copied plain transcript")
+            onCopyFeedback("Copied transcript")
         }
-        Button("Copy Transcript with Speakers") {
+        Button("Copy transcript with speakers") {
             AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: false))
-            onCopyFeedback("Copied speaker transcript")
+            onCopyFeedback("Copied with speakers")
         }
-        Button("Copy Transcript with Timestamps") {
+        Button("Copy transcript with timestamps") {
             AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: true))
-            onCopyFeedback("Copied timestamped transcript")
+            onCopyFeedback("Copied with timestamps")
         }
         if let notes = session.geminiNotes, !notes.isEmpty {
             Divider()
-            Button("Copy AI Notes Only (Markdown)") {
+            Button("Copy notes only") {
                 AutoPasteService.copyToClipboard(notes)
-                onCopyFeedback("Copied AI notes")
+                onCopyFeedback("Copied notes")
             }
-            Button("Copy AI Notes + Transcript") {
+            Button("Copy notes and transcript") {
                 AutoPasteService.copyToClipboard(session.combinedNotesAndTranscript)
                 onCopyFeedback("Copied notes + transcript")
             }
         }
         Divider()
-        Button("Export Markdown File (.md)…") {
+        Button("Export Markdown file") {
             onExportMarkdown()
         }
-        Button(session.geminiNotes == nil ? "Summarize with \(providerShortName) CLI" : "Regenerate AI Notes") {
+        Button(session.geminiNotes == nil ? "Summarize with \(providerShortName)" : "Regenerate notes") {
             onRegenerateAI()
         }
         if session.audioFileName != nil {
-            Button("Reveal Audio File in Finder") {
+            Button("Reveal audio file in Finder") {
                 onRevealFinder()
             }
         }
         Divider()
-        Button("Delete Recording", role: .destructive) {
+        Button("Delete recording", role: .destructive) {
             onDelete()
         }
     }
 }
 
-// MARK: - Draggable Vertical Divider
+// MARK: - Draggable Hairline Divider
 
 private struct DraggableSplitDivider: View {
     let onDragDelta: (CGFloat) -> Void
@@ -772,14 +837,10 @@ private struct DraggableSplitDivider: View {
     var body: some View {
         ZStack {
             Rectangle()
-                .fill(Color(nsColor: .separatorColor))
+                .fill(isHovering ? YapTheme.ember.opacity(0.6) : YapTheme.hairline)
                 .frame(width: 1)
-
-            Rectangle()
-                .fill(isHovering ? Color.accentColor.opacity(0.25) : Color.clear)
-                .frame(width: 7)
         }
-        .frame(width: 7)
+        .frame(width: 5)
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovering = hovering
@@ -798,7 +859,7 @@ private struct DraggableSplitDivider: View {
     }
 }
 
-// MARK: - AI Notes Pane
+// MARK: - Notes Sheet
 
 private struct GeminiNotesPaneView: View {
     let session: RecordingSession
@@ -809,44 +870,55 @@ private struct GeminiNotesPaneView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isSummarizing {
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     ProgressView()
-                    Text("Sending diarized transcript to \(providerName) CLI…")
-                        .font(.system(size: 12.5, weight: .medium))
-                    Text("Extracting takeaways, topic notes, action items & reminders")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    Text("Summarizing with \(providerName)")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(YapTheme.inkPrimary)
+                    Text("Extracting takeaways, topic notes, action items and reminders")
+                        .font(.system(size: 12))
+                        .foregroundStyle(YapTheme.inkMuted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let notes = session.geminiNotes, !notes.isEmpty {
                 ScrollView {
                     StructuredMarkdownNotesView(markdown: notes)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 14)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 20)
                 }
             } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.system(size: 28))
-                        .foregroundStyle(.tertiary)
-                    Text("No AI Notes Yet")
-                        .font(.system(size: 13.5, weight: .semibold))
-                    Text("Tip: Click any speaker name in the Transcript tab (e.g. S01 → Mandar) first so \(providerName) attributes action items by real name.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                VStack(spacing: 12) {
+                    Image(systemName: "doc.text")
+                        .font(.system(size: 24, weight: .light))
+                        .foregroundStyle(YapTheme.inkMuted)
+                    Text("No notes generated")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(YapTheme.inkPrimary)
+                    Text("Click a speaker label in Transcript first if you want real names in action items")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(YapTheme.inkSecondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 320)
                     Button {
                         onGenerate()
                     } label: {
-                        Label("Summarize with \(providerName) CLI", systemImage: "sparkles")
+                        Text("Summarize with \(providerName)")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(YapTheme.primaryButtonInk)
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(YapTheme.primaryButtonFill)
+                            )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .disabled(session.plainText.isEmpty)
+                    .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(20)
+                .padding(24)
             }
         }
     }
@@ -857,41 +929,40 @@ private struct StructuredMarkdownNotesView: View {
 
     var body: some View {
         let lines = markdown.components(separatedBy: .newlines)
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, rawLine in
                 let line = rawLine.trimmingCharacters(in: .whitespaces)
                 if line.isEmpty {
-                    Spacer().frame(height: 3)
+                    Spacer().frame(height: 4)
                 } else if line.hasPrefix("## ") {
                     Text(String(line.dropFirst(3)))
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(YapTheme.inkPrimary)
                         .padding(.top, 8)
                 } else if line.hasPrefix("### ") {
                     Text(String(line.dropFirst(4)))
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.primary.opacity(0.9))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(YapTheme.inkSecondary)
                         .padding(.top, 4)
                 } else if line.hasPrefix("- [ ] ") || line.hasPrefix("* [ ] ") {
-                    HStack(alignment: .top, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "square")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.top, 2)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(YapTheme.ember)
                         inlineMarkdownText(String(line.dropFirst(6)))
                     }
                 } else if line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ") {
-                    HStack(alignment: .top, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "checkmark.square.fill")
                             .font(.system(size: 12))
-                            .foregroundStyle(.green)
-                            .padding(.top, 2)
+                            .foregroundStyle(YapTheme.positive)
                         inlineMarkdownText(String(line.dropFirst(6)))
                     }
                 } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("•")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("–")
+                            .font(.system(size: 13, weight: .regular, design: .monospaced))
+                            .foregroundStyle(YapTheme.inkMuted)
                         inlineMarkdownText(String(line.dropFirst(2)))
                     }
                 } else {
@@ -907,13 +978,15 @@ private struct StructuredMarkdownNotesView: View {
     private func inlineMarkdownText(_ content: String) -> some View {
         if let attributed = try? AttributedString(markdown: content) {
             Text(attributed)
-                .font(.system(size: 13))
-                .lineSpacing(3)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(YapTheme.inkPrimary)
+                .lineSpacing(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             Text(content)
-                .font(.system(size: 13))
-                .lineSpacing(3)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(YapTheme.inkPrimary)
+                .lineSpacing(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -926,19 +999,19 @@ struct PreferencesSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("YapLite Preferences")
-                .font(.system(size: 16, weight: .semibold))
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Preferences")
+                .font(.system(size: 16, weight: .medium))
 
             TabView {
                 generalSettingsTab
                     .tabItem {
-                        Label("Capture & MOSS", systemImage: "waveform.badge.mic")
+                        Label("Capture & model", systemImage: "waveform")
                     }
 
                 geminiSettingsTab
                     .tabItem {
-                        Label("AI CLI Notes", systemImage: "sparkles")
+                        Label("Notes CLI", systemImage: "doc.text")
                     }
             }
 
@@ -957,60 +1030,61 @@ struct PreferencesSheetView: View {
     private var generalSettingsTab: some View {
         VStack(alignment: .leading, spacing: 12) {
             Form {
-                Picker("Global Shortcut:", selection: $viewModel.hotkeyPreset) {
+                Picker("Global shortcut", selection: $viewModel.hotkeyPreset) {
                     ForEach(HotkeyPreset.allCases) { preset in
                         Text(preset.displayString).tag(preset)
                     }
                 }
 
-                Picker("When Transcription Finishes:", selection: $viewModel.pasteBehavior) {
+                Picker("After transcription", selection: $viewModel.pasteBehavior) {
                     ForEach(PasteBehavior.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
 
-                Picker("Audio Disk Storage:", selection: $viewModel.audioStoragePolicy) {
+                Picker("Audio storage", selection: $viewModel.audioStoragePolicy) {
                     ForEach(AudioStoragePolicy.allCases) { policy in
                         Text(policy.title).tag(policy)
                     }
                 }
 
-                Picker("Unified Model Precision:", selection: $viewModel.mossPrecision) {
+                Picker("Model precision", selection: $viewModel.mossPrecision) {
                     ForEach(MossPrecisionChoice.allCases) { p in
                         Text(p.title).tag(p)
                     }
                 }
 
-                Toggle("Show Floating Recording Pill", isOn: $viewModel.showFloatingHUD)
+                Toggle("Show floating recording pill", isOn: $viewModel.showFloatingHUD)
 
-                Toggle("Enable Acoustic Echo Cancellation (for laptop speakers)", isOn: $viewModel.enableEchoCancellation)
+                Toggle("Acoustic echo cancellation (for laptop speakers)", isOn: $viewModel.enableEchoCancellation)
             }
             .formStyle(.grouped)
 
             HStack {
                 let trusted = AutoPasteService.isAccessibilityTrusted
-                Image(systemName: trusted ? "checkmark.shield.fill" : "hand.raised.fill")
-                    .foregroundStyle(trusted ? .green : .orange)
-                Text(trusted ? "Accessibility granted (cursor auto-paste enabled)" : "Grant Accessibility if you want automatic Cmd+V paste at cursor")
-                    .font(.system(size: 11.5))
+                Circle()
+                    .fill(trusted ? YapTheme.positive : YapTheme.ember)
+                    .frame(width: 7, height: 7)
+                Text(trusted ? "Accessibility granted for cursor auto-paste" : "Grant Accessibility to enable automatic Cmd+V paste at cursor")
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !trusted {
-                    Button("Grant Access") {
+                    Button("Grant access") {
                         AutoPasteService.promptForAccessibilityPermission()
                     }
                     .controlSize(.small)
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 8)
         }
-        .padding(.top, 6)
+        .padding(.top, 8)
     }
 
     private var geminiSettingsTab: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Text("CLI Engine:")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Text("CLI engine")
                     .font(.system(size: 12, weight: .medium))
                 Picker("", selection: $viewModel.notesCLIProvider) {
                     ForEach(NotesCLIProvider.allCases) { p in
@@ -1023,52 +1097,51 @@ struct PreferencesSheetView: View {
             HStack(spacing: 8) {
                 let cliPath = viewModel.resolvedNotesCLIPath
                 Circle()
-                    .fill(cliPath != nil ? Color.green : Color.red)
-                    .frame(width: 8, height: 8)
-                Text(cliPath != nil ? "Detected \(viewModel.notesCLIProvider.shortName) CLI: \(cliPath!)" : "\(viewModel.notesCLIProvider.shortName) CLI (`\(viewModel.notesCLIProvider.rawValue)`) not found")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .fill(cliPath != nil ? YapTheme.positive : YapTheme.danger)
+                    .frame(width: 7, height: 7)
+                Text(cliPath != nil ? "Detected \(viewModel.notesCLIProvider.shortName): \(cliPath!)" : "\(viewModel.notesCLIProvider.shortName) CLI not found")
+                    .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
                 if cliPath == nil && viewModel.notesCLIProvider == .antigravity {
-                    Button("Copy Install Cmd") {
+                    Button("Copy install command") {
                         AutoPasteService.copyToClipboard(GeminiCLIService.agyInstallCommand)
                     }
-                    .controlSize(.mini)
+                    .controlSize(.small)
                 }
             }
 
-            Toggle("Auto-generate AI notes after recordings ≥ 30 seconds", isOn: $viewModel.autoGenerateGeminiNotes)
+            Toggle("Auto-generate notes after recordings over 30 seconds", isOn: $viewModel.autoGenerateGeminiNotes)
                 .font(.system(size: 12.5))
 
             HStack(spacing: 8) {
-                Text("Model Override (optional):")
+                Text("Model override")
                     .font(.system(size: 12))
-                TextField("Leave blank for CLI default", text: $viewModel.geminiModelOverride)
+                TextField("Default", text: $viewModel.geminiModelOverride)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
             }
 
             HStack {
-                Text("Notes, Takeaways & Reminders Prompt:")
+                Text("Notes prompt")
                     .font(.system(size: 12, weight: .medium))
                 Spacer()
-                Button("Reset to Default Prompt") {
+                Button("Reset default") {
                     viewModel.resetGeminiPromptToDefault()
                 }
-                .controlSize(.mini)
-                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
 
             TextEditor(text: $viewModel.geminiPrompt)
                 .font(.system(size: 11.5, design: .monospaced))
-                .padding(6)
+                .padding(8)
                 .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
                 )
         }
-        .padding(10)
+        .padding(12)
     }
 }

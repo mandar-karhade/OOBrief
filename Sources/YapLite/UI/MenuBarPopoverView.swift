@@ -6,26 +6,17 @@ struct MenuBarPopoverView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             headerSection
 
-            recordHeroButton
+            recordHeroControl
 
             if viewModel.isRecording {
-                liveMetersSection
+                liveMetersCard
             }
 
             if let progress = viewModel.modelProgress, viewModel.isBusy {
-                VStack(alignment: .leading, spacing: 5) {
-                    ProgressView(value: min(max(progress, 0), 1))
-                        .controlSize(.small)
-                    Text(viewModel.statusHeadline)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+                progressCard(progress)
             }
 
             if let banner = viewModel.permissionBanner {
@@ -37,102 +28,95 @@ struct MenuBarPopoverView: View {
             }
 
             if let err = viewModel.errorMessage {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                    Text(err)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Button {
-                        viewModel.errorMessage = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(9)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.10)))
+                errorCard(err)
             }
 
-            Divider()
-
-            sourceModeSelector
+            sourceSelectorGroup
 
             modelStatusRow
 
             if let latest = viewModel.sessions.first {
-                Divider()
-                latestTranscriptCard(latest)
+                Rectangle()
+                    .fill(YapTheme.hairline)
+                    .frame(height: 1)
+
+                latestTranscriptSection(latest)
             }
 
-            Divider()
+            Rectangle()
+                .fill(YapTheme.hairline)
+                .frame(height: 1)
 
-            footerActions
+            footerBar
         }
-        .padding(14)
-        .frame(width: 348)
+        .padding(16)
+        .frame(width: 336)
+        .background(YapTheme.deepSurface)
     }
 
-    // MARK: - Sections
+    // MARK: - Header
 
     private var headerSection: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "waveform.badge.mic")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("YapLite")
-                    .font(.system(size: 13.5, weight: .semibold))
-                Text("Local System Audio + Unified MOSS Diarizer")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(YapTheme.inkPrimary)
+
+                Text("Local audio tap & diarizer")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(YapTheme.inkMuted)
             }
 
             Spacer()
 
-            Text(viewModel.hotkeyPreset.displayString)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(Color.primary.opacity(0.07))
-                )
-                .help("Global shortcut: Tap to latch recording, or Hold to push-to-talk")
+            KeycapBadge(label: viewModel.hotkeyPreset.displayString)
+                .help("Tap to latch recording, or hold to push-to-talk")
         }
     }
 
-    private var recordHeroButton: some View {
+    // MARK: - Primary Record Control (Moment 1: Off-white idle, Ember live)
+
+    private var recordHeroControl: some View {
         HStack(spacing: 8) {
             Button {
                 viewModel.toggleRecordingFromUI()
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: viewModel.isRecording ? "stop.circle.fill" : "record.circle")
-                        .font(.system(size: 16, weight: .semibold))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(recordButtonTitle)
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(recordButtonSubtitle)
-                            .font(.system(size: 10.5))
-                            .opacity(0.85)
+                HStack(spacing: 10) {
+                    if viewModel.isRecording {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.white)
+                            .frame(width: 10, height: 10)
+                    } else if viewModel.isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Circle()
+                            .fill(YapTheme.ember)
+                            .frame(width: 8, height: 8)
                     }
+
+                    Text(recordTitle)
+                        .font(.system(size: 13.5, weight: .medium))
+
                     Spacer()
+
+                    Text(recordRightMeta)
+                        .font(.system(size: 11.5, weight: .regular, design: viewModel.isRecording ? .monospaced : .default))
+                        .monospacedDigit()
+                        .opacity(viewModel.isRecording ? 0.92 : 0.65)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .padding(.horizontal, 14)
+                .frame(height: 44)
                 .frame(maxWidth: .infinity)
-                .foregroundStyle(viewModel.isRecording ? Color.white : Color.primary)
+                .foregroundStyle(viewModel.isRecording ? Color.white : YapTheme.primaryButtonInk)
                 .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(viewModel.isRecording ? Color.red : Color.accentColor.opacity(0.15))
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(viewModel.isRecording ? YapTheme.ember : YapTheme.primaryButtonFill)
                 )
             }
             .buttonStyle(.plain)
+            .focusEffectDisabled()
             .disabled(viewModel.isBusy)
 
             if viewModel.isRecording {
@@ -140,277 +124,405 @@ struct MenuBarPopoverView: View {
                     viewModel.cancelRecording()
                 } label: {
                     Image(systemName: "trash")
-                        .font(.system(size: 13))
-                        .frame(width: 34, height: 42)
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(YapTheme.inkSecondary)
+                        .frame(width: 44, height: 44)
                         .background(
-                            RoundedRectangle(cornerRadius: 9)
-                                .fill(Color.primary.opacity(0.07))
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(YapTheme.card)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
                         )
                 }
                 .buttonStyle(.plain)
-                .help("Discard current recording")
+                .focusEffectDisabled()
+                .help("Discard recording")
             }
         }
     }
 
-    private var recordButtonTitle: String {
+    private var recordTitle: String {
         if viewModel.isRecording {
-            return "Stop & Transcribe (\(TranscriptSegmentRecord.formatTimestamp(viewModel.recordingElapsed)))"
+            return "Stop & transcribe"
         }
         if viewModel.isBusy {
-            return "Working…"
+            return "Processing"
         }
-        return "Start Recording"
+        return "Start recording"
     }
 
-    private var recordButtonSubtitle: String {
+    private var recordRightMeta: String {
         if viewModel.isRecording {
             if viewModel.backgroundChunksDone > 0 {
-                return "\(viewModel.backgroundChunksDone) 30m window\(viewModel.backgroundChunksDone == 1 ? "" : "s") already transcribed"
+                return "\(TranscriptSegmentRecord.formatCompactTimestamp(viewModel.recordingElapsed)) · \(viewModel.backgroundChunksDone)w"
             }
-            return "Streaming to \(viewModel.audioStoragePolicy == .ramOnly ? "RAM" : (viewModel.audioStoragePolicy == .compressedM4A ? ".m4a" : ".wav")) • 10h+ rolling ready"
+            return TranscriptSegmentRecord.formatCompactTimestamp(viewModel.recordingElapsed)
         }
-        return "Tap \(viewModel.hotkeyPreset.displayString) to latch, or hold to talk"
+        return "Tap or hold"
     }
 
-    private var liveMetersSection: some View {
+    // MARK: - Segmented Studio Level Meters
+
+    private var liveMetersCard: some View {
         VStack(spacing: 6) {
             if viewModel.captureMode.usesMicrophone {
-                LevelMeterRow(label: "Mic", level: viewModel.micLevel, tint: .orange)
+                SegmentedStudioMeter(label: "Mic", level: viewModel.micLevel)
             }
             if viewModel.captureMode.usesSystemAudio {
-                LevelMeterRow(label: "System", level: viewModel.systemLevel, tint: .cyan)
+                SegmentedStudioMeter(label: "System", level: viewModel.systemLevel)
             }
         }
-        .padding(9)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(YapTheme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(YapTheme.hairline, lineWidth: 1)
+        )
     }
 
-    private var sourceModeSelector: some View {
+    // MARK: - Source Selector (Nested Radius: outer 12, pad 4 -> inner 8)
+
+    private var sourceSelectorGroup: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Audio Capture Source")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+            Text("Audio source")
+                .font(.system(size: 12, weight: .regular))
+                .foregroundStyle(YapTheme.inkMuted)
 
-            ForEach(CaptureSourceMode.allCases) { mode in
-                let selected = viewModel.captureMode == mode
-                Button {
-                    if !viewModel.isRecording {
-                        viewModel.captureMode = mode
-                    }
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: mode.symbolName)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(width: 18)
-                            .foregroundStyle(selected ? Color.accentColor : .secondary)
+            VStack(spacing: 2) {
+                ForEach(CaptureSourceMode.allCases) { mode in
+                    let selected = (viewModel.captureMode == mode)
+                    Button {
+                        if !viewModel.isRecording {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                viewModel.captureMode = mode
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: cleanSymbol(for: mode))
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundStyle(selected ? YapTheme.inkPrimary : YapTheme.inkMuted)
+                                .frame(width: 18, alignment: .center)
 
-                        VStack(alignment: .leading, spacing: 1) {
                             Text(mode.title)
-                                .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                            Text(mode.subtitle)
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                        }
+                                .font(.system(size: 13, weight: selected ? .medium : .regular))
+                                .foregroundStyle(selected ? YapTheme.inkPrimary : YapTheme.inkSecondary)
 
-                        Spacer()
+                            Spacer()
 
-                        if selected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color.accentColor)
+                            if selected {
+                                Circle()
+                                    .fill(YapTheme.ember)
+                                    .frame(width: 6, height: 6)
+                            }
                         }
+                        .padding(.horizontal, 10)
+                        .frame(height: 36)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(selected ? YapTheme.raised : Color.clear)
+                        )
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7)
-                            .fill(selected ? Color.accentColor.opacity(0.11) : Color.clear)
-                    )
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .disabled(viewModel.isRecording)
                 }
-                .buttonStyle(.plain)
-                .disabled(viewModel.isRecording)
             }
+            .padding(4)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(YapTheme.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(YapTheme.hairline, lineWidth: 1)
+            )
         }
     }
+
+    private func cleanSymbol(for mode: CaptureSourceMode) -> String {
+        switch mode {
+        case .systemAndMic:
+            return "waveform"
+        case .micOnly:
+            return "mic"
+        case .systemOnly:
+            return "speaker.wave.2"
+        }
+    }
+
+    // MARK: - Model Status Bar
 
     private var modelStatusRow: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(viewModel.isModelWarmInRAM ? Color.green : (viewModel.isModelCached ? Color.blue : Color.orange))
-                .frame(width: 8, height: 8)
+                .fill(viewModel.isModelWarmInRAM ? YapTheme.positive : (viewModel.isModelCached ? YapTheme.inkMuted : YapTheme.ember))
+                .frame(width: 6, height: 6)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text("MOSS-Transcribe-Diarize 0.9B (\(viewModel.mossPrecision.rawValue.uppercased()))")
-                    .font(.system(size: 11.5, weight: .medium))
-                Text(modelStatusSubtitle)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
+            Text("MOSS 0.9B · \(viewModel.mossPrecision.rawValue.uppercased())")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(YapTheme.inkSecondary)
+
+            Text("·")
+                .foregroundStyle(YapTheme.inkMuted)
+
+            Text(modelStateShort)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundStyle(YapTheme.inkMuted)
+                .lineLimit(1)
 
             Spacer()
 
             if !viewModel.isModelWarmInRAM && !viewModel.isBusy && !viewModel.isRecording {
-                Button(viewModel.isModelCached ? "Load" : "Download") {
+                Button {
                     viewModel.preloadModelNow()
+                } label: {
+                    Text(viewModel.isModelCached ? "Load" : "Download")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(YapTheme.inkPrimary)
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(YapTheme.raised)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                        )
                 }
-                .controlSize(.small)
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
             }
         }
-        .padding(9)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(YapTheme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(YapTheme.hairline, lineWidth: 1)
+        )
     }
 
-    private var modelStatusSubtitle: String {
+    private var modelStateShort: String {
         if viewModel.isModelWarmInRAM {
-            return "Warm on Apple Silicon GPU • 100% offline"
+            return "GPU active"
         }
         if viewModel.isModelCached {
-            return "Cached on disk • Offline ready"
+            return "Offline ready"
         }
-        return "First run downloads ~1 GB weights once"
+        return "1 GB download"
     }
 
-    private func latestTranscriptCard(_ session: RecordingSession) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    // MARK: - Latest Transcript Preview
+
+    private func latestTranscriptSection(_ session: RecordingSession) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Latest Transcript")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                Text("Latest")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(YapTheme.inkMuted)
+
                 Spacer()
-                Text("\(max(1, session.uniqueSpeakers.count)) speaker\(session.uniqueSpeakers.count <= 1 ? "" : "s")")
-                    .font(.system(size: 10, weight: .medium))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+
+                Text("\(TranscriptSegmentRecord.formatCompactTimestamp(session.durationSeconds)) · \(max(1, session.uniqueSpeakers.count)) spk")
+                    .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(YapTheme.inkMuted)
             }
 
-            Text(session.formattedTranscript(includeTimestamps: false))
-                .font(.system(size: 11.5))
-                .lineLimit(3)
+            Text(session.plainText.isEmpty ? "No speech segments" : session.plainText)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(YapTheme.inkPrimary)
+                .lineSpacing(2)
+                .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 8) {
-                Button("Copy Plain") {
+            HStack(spacing: 6) {
+                popoverSecondaryButton("Copy") {
                     AutoPasteService.copyToClipboard(session.plainText)
                 }
-                .controlSize(.mini)
-                .buttonStyle(.bordered)
-
-                Button("Copy Diarized") {
-                    AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: true))
-                }
-                .controlSize(.mini)
-                .buttonStyle(.bordered)
 
                 if viewModel.summarizingSessionIDs.contains(session.id) {
                     ProgressView()
                         .controlSize(.mini)
+                        .frame(height: 24)
                 } else if let notes = session.geminiNotes {
-                    Button("Copy Notes") {
+                    popoverSecondaryButton("Copy notes") {
                         AutoPasteService.copyToClipboard(notes)
                     }
-                    .controlSize(.mini)
-                    .buttonStyle(.bordered)
                 } else {
-                    Button("AI Notes") {
+                    popoverSecondaryButton("Summarize") {
                         viewModel.generateGeminiNotes(for: session.id)
                     }
-                    .controlSize(.mini)
-                    .buttonStyle(.bordered)
                 }
 
                 Spacer()
 
-                Button("Open in Studio") {
+                Button {
                     viewModel.selectedSessionID = session.id
                     openStudioWindow()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Open")
+                            .font(.system(size: 12, weight: .medium))
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundStyle(YapTheme.inkSecondary)
                 }
-                .controlSize(.mini)
-                .buttonStyle(.link)
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
             }
         }
     }
 
-    private var footerActions: some View {
-        HStack {
+    private func popoverSecondaryButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(YapTheme.inkPrimary)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(YapTheme.card)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+    }
+
+    // MARK: - Footer & Alerts
+
+    private var footerBar: some View {
+        HStack(spacing: 16) {
             Button {
                 viewModel.selectedSessionID = nil
                 openStudioWindow()
             } label: {
-                Label("Transcript Studio", systemImage: "tablecells")
-                    .font(.system(size: 11.5, weight: .medium))
+                HStack(spacing: 6) {
+                    Image(systemName: "tablecells")
+                        .font(.system(size: 12, weight: .regular))
+                    Text("Studio")
+                        .font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(YapTheme.inkPrimary)
             }
             .buttonStyle(.plain)
-
-            Spacer()
+            .focusEffectDisabled()
 
             Button {
                 viewModel.importAndTranscribeFile()
             } label: {
-                Label("Import Audio…", systemImage: "waveform.badge.plus")
-                    .font(.system(size: 11.5))
+                HStack(spacing: 6) {
+                    Image(systemName: "waveform.badge.plus")
+                        .font(.system(size: 12, weight: .regular))
+                    Text("Import")
+                        .font(.system(size: 12.5, weight: .regular))
+                }
+                .foregroundStyle(YapTheme.inkSecondary)
             }
             .buttonStyle(.plain)
+            .focusEffectDisabled()
             .disabled(viewModel.isBusy || viewModel.isRecording)
 
             Spacer()
 
-            Button(role: .destructive) {
+            Button {
                 NSApplication.shared.terminate(nil)
             } label: {
                 Text("Quit")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(YapTheme.inkMuted)
             }
             .buttonStyle(.plain)
+            .focusEffectDisabled()
         }
     }
 
-    private func warningCard(text: String, action: @escaping () -> Void) -> some View {
+    private func progressCard(_ progress: Double) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(text)
-                .font(.system(size: 10.5))
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Open Privacy Settings", action: action)
-                .controlSize(.mini)
-                .buttonStyle(.bordered)
+            ProgressView(value: min(max(progress, 0), 1))
+                .controlSize(.small)
+                .tint(YapTheme.ember)
+            Text(viewModel.statusHeadline)
+                .font(.system(size: 11.5))
+                .foregroundStyle(YapTheme.inkSecondary)
+                .lineLimit(1)
         }
-        .padding(9)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.14)))
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(YapTheme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(YapTheme.hairline, lineWidth: 1)
+        )
+    }
+
+    private func warningCard(text: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text)
+                .font(.system(size: 11.5))
+                .foregroundStyle(YapTheme.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            popoverSecondaryButton("Privacy settings", action: action)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(YapTheme.ember.opacity(0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(YapTheme.ember.opacity(0.25), lineWidth: 1)
+        )
+    }
+
+    private func errorCard(_ err: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 13))
+                .foregroundStyle(YapTheme.danger)
+            Text(err)
+                .font(.system(size: 11.5))
+                .foregroundStyle(YapTheme.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                viewModel.errorMessage = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(YapTheme.inkMuted)
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(YapTheme.danger.opacity(0.10))
+        )
     }
 
     private func openStudioWindow() {
         openWindow(id: "studio")
         NSApp.activate(ignoringOtherApps: true)
-    }
-}
-
-private struct LevelMeterRow: View {
-    let label: String
-    let level: Float
-    let tint: Color
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(label)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading)
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.08))
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: max(4, geo.size.width * CGFloat(min(1, max(0, level)))))
-                        .animation(.easeOut(duration: 0.07), value: level)
-                }
-            }
-            .frame(height: 6)
-        }
     }
 }
