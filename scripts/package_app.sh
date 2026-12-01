@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONFIG="${1:-release}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUILD_DIR="$ROOT/.build"
+
+echo "==> Building YapLite ($CONFIG)..."
+swift build --package-path "$ROOT" -c "$CONFIG" --disable-sandbox
+
+echo "==> Ensuring MLX Metal library (mlx.metallib)..."
+(
+  if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+    METAL_TC_ID="$(xcodebuild -showComponent MetalToolchain 2>/dev/null | awk -F': ' '/Toolchain Identifier:/ {print $2}' | tr -d '\r' || true)"
+    if [[ -n "$METAL_TC_ID" ]]; then
+      export TOOLCHAINS="$METAL_TC_ID"
+    fi
+  fi
+  if xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+    BUILD_DIR="$BUILD_DIR" "$BUILD_DIR/checkouts/speech-swift/scripts/build_mlx_metallib.sh" "$CONFIG"
+  elif [[ -f "$BUILD_DIR/$CONFIG/mlx.metallib" ]]; then
+    echo "Reusing existing $BUILD_DIR/$CONFIG/mlx.metallib"
+  else
+    BUILD_DIR="$BUILD_DIR" "$BUILD_DIR/checkouts/speech-swift/scripts/build_mlx_metallib.sh" "$CONFIG"
+  fi
+)
+
+BIN_DIR="$BUILD_DIR/$CONFIG"
+if [[ ! -f "$BIN_DIR/YapLite" ]]; then
+  BIN_DIR="$(find "$BUILD_DIR" -maxdepth 3 -type d -path "*/$CONFIG" | head -n 1)"
+fi
+
+APP_DIR="$ROOT/dist/YapLite.app"
+MACOS_DIR="$APP_DIR/Contents/MacOS"
+RES_DIR="$APP_DIR/Contents/Resources"
+
+rm -rf "$APP_DIR"
+mkdir -p "$MACOS_DIR" "$RES_DIR"
+
+cp "$ROOT/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+cp "$BIN_DIR/YapLite" "$MACOS_DIR/YapLite"
+chmod +x "$MACOS_DIR/YapLite"
+
+if [[ -f "$BIN_DIR/mlx.metallib" ]]; then
+  cp "$BIN_DIR/mlx.metallib" "$MACOS_DIR/mlx.metallib"
+fi
+
+# Copy any SwiftPM resource bundles (trailing slash traverses .build/release symlink)
+find "$BIN_DIR/" -maxdepth 1 -name "*.bundle" -exec cp -R {} "$RES_DIR/" \;
+
+echo "==> Ad-hoc signing YapLite.app..."
+codesign --force --deep --sign - "$APP_DIR"
+
+echo "==> Built successfully: $APP_DIR"

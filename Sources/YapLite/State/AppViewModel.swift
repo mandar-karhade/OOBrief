@@ -1,0 +1,732 @@
+import AppKit
+import AVFoundation
+import Foundation
+import MossTranscribe
+import UniformTypeIdentifiers
+
+@MainActor
+final class AppViewModel: ObservableObject {
+    // MARK: - Persisted Preferences
+
+    @Published var captureMode: CaptureSourceMode {
+        didSet { UserDefaults.standard.set(captureMode.rawValue, forKey: "yaplite.captureMode") }
+    }
+
+    @Published var audioStoragePolicy: AudioStoragePolicy {
+        didSet { UserDefaults.standard.set(audioStoragePolicy.rawValue, forKey: "yaplite.audioStoragePolicy") }
+    }
+
+    @Published var pasteBehavior: PasteBehavior {
+        didSet { UserDefaults.standard.set(pasteBehavior.rawValue, forKey: "yaplite.pasteBehavior") }
+    }
+
+    @Published var hotkeyPreset: HotkeyPreset {
+        didSet {
+            UserDefaults.standard.set(hotkeyPreset.rawValue, forKey: "yaplite.hotkeyPreset")
+            bindGlobalHotkey()
+        }
+    }
+
+    @Published var mossPrecision: MossPrecisionChoice {
+        didSet {
+            UserDefaults.standard.set(mossPrecision.rawValue, forKey: "yaplite.mossPrecision")
+            refreshModelCacheState()
+        }
+    }
+
+    @Published var enableEchoCancellation: Bool {
+        didSet { UserDefaults.standard.set(enableEchoCancellation, forKey: "yaplite.enableAEC") }
+    }
+
+    @Published var showFloatingHUD: Bool {
+        didSet {
+            UserDefaults.standard.set(showFloatingHUD, forKey: "yaplite.showFloatingHUD")
+            pillController.update(viewModel: self)
+        }
+    }
+
+    @Published var notesCLIProvider: NotesCLIProvider {
+        didSet { UserDefaults.standard.set(notesCLIProvider.rawValue, forKey: "yaplite.notesCLIProvider") }
+    }
+
+    @Published var autoGenerateGeminiNotes: Bool {
+        didSet { UserDefaults.standard.set(autoGenerateGeminiNotes, forKey: "yaplite.autoGeminiNotes") }
+    }
+
+    @Published var geminiModelOverride: String {
+        didSet { UserDefaults.standard.set(geminiModelOverride, forKey: "yaplite.geminiModel") }
+    }
+
+    @Published var geminiPrompt: String {
+        didSet { UserDefaults.standard.set(geminiPrompt, forKey: "yaplite.geminiPrompt") }
+    }
+
+    // MARK: - Live Runtime State
+
+    @Published private(set) var isRecording = false
+    @Published private(set) var isBusy = false
+    @Published private(set) var summarizingSessionIDs: Set<UUID> = []
+    @Published private(set) var recordingElapsed: Double = 0
+    @Published private(set) var micLevel: Float = 0
+    @Published private(set) var systemLevel: Float = 0
+    @Published private(set) var backgroundChunksDone: Int = 0
+
+    @Published private(set) var statusHeadline: String = "Ready"
+    @Published private(set) var statusDetail: String = "Local unified ASR + diarization"
+    @Published private(set) var modelProgress: Double? = nil
+    @Published private(set) var isModelCached: Bool = false
+    @Published private(set) var isModelWarmInRAM: Bool = false
+
+    @Published var errorMessage: String? = nil
+    @Published var permissionBanner: String? = nil
+    @Published private(set) var toastMessage: String? = nil
+
+    // MARK: - Sessions & Playback
+
+    @Published var sessions: [RecordingSession] = []
+    @Published var selectedSessionID: UUID? = nil
+    @Published private(set) var playingSessionID: UUID? = nil
+
+    private let captureEngine = UnifiedAudioCaptureEngine()
+    private let mossService = MossEngineService()
+    private let hotkeyManager = GlobalHotkeyManager()
+    private let pillController = FloatingPillWindowController()
+
+    private var activeRollingCoordinator: RollingTranscriptionCoordinator?
+    private var meterTimer: Timer?
+    private var hotkeyDownTimestamp: CFAbsoluteTime? = nil
+    private var audioPlayer: AVAudioPlayer?
+
+    var shouldDisplayHUDNow: Bool {
+        isRecording || isBusy || toastMessage != nil
+    }
+
+    var menuBarSymbol: String {
+        if isRecording {
+            return "record.circle.fill"
+        }
+        if isBusy {
+            return "ellipsis.circle"
+        }
+        return "waveform.badge.mic"
+    }
+
+    var appSupportDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("YapLite", isDirectory: true)
+    }
+
+    private var legacyAppSupportDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("MyYap", isDirectory: true)
+    }
+
+    var recordingsDirectory: URL {
+        appSupportDirectory.appendingPathComponent("Recordings", isDirectory: true)
+    }
+
+    private var historyFileURL: URL {
+        appSupportDirectory.appendingPathComponent("history.json")
+    }
+
+    init() {
+        let defaults = UserDefaults.standard
+        self.captureMode = CaptureSourceMode(rawValue: defaults.string(forKey: "yaplite.captureMode") ?? "") ?? .systemAndMic
+        self.audioStoragePolicy = AudioStoragePolicy(rawValue: defaults.string(forKey: "yaplite.audioStoragePolicy") ?? "") ?? .compressedM4A
+        self.pasteBehavior = PasteBehavior(rawValue: defaults.string(forKey: "yaplite.pasteBehavior") ?? "") ?? .autoSmart
+        self.hotkeyPreset = HotkeyPreset(rawValue: defaults.string(forKey: "yaplite.hotkeyPreset") ?? "") ?? .optionSpace
+        self.mossPrecision = MossPrecisionChoice(rawValue: defaults.string(forKey: "yaplite.mossPrecision") ?? "") ?? .int5
+        self.enableEchoCancellation = defaults.bool(forKey: "yaplite.enableAEC")
+        if defaults.object(forKey: "yaplite.showFloatingHUD") == nil {
+            self.showFloatingHUD = true
+        } else {
+            self.showFloatingHUD = defaults.bool(forKey: "yaplite.showFloatingHUD")
+        }
+        self.notesCLIProvider = NotesCLIProvider(rawValue: defaults.string(forKey: "yaplite.notesCLIProvider") ?? "") ?? .antigravity
+        self.autoGenerateGeminiNotes = defaults.bool(forKey: "yaplite.autoGeminiNotes")
+        self.geminiModelOverride = defaults.string(forKey: "yaplite.geminiModel") ?? ""
+        self.geminiPrompt = defaults.string(forKey: "yaplite.geminiPrompt") ?? GeminiCLIService.defaultPrompt
+
+        migrateLegacyAppSupportIfNeeded()
+        loadHistory()
+        refreshModelCacheState()
+        bindGlobalHotkey()
+    }
+
+    // MARK: - Global Hotkey (Tap to Latch OR Hold to Push-to-Talk)
+
+    private func bindGlobalHotkey() {
+        hotkeyManager.register(
+            preset: hotkeyPreset,
+            onKeyDown: { [weak self] in
+                Task { @MainActor in
+                    self?.handleHotkeyDown()
+                }
+            },
+            onKeyUp: { [weak self] in
+                Task { @MainActor in
+                    self?.handleHotkeyUp()
+                }
+            }
+        )
+    }
+
+    private func handleHotkeyDown() {
+        guard !isBusy else { return }
+        if isRecording {
+            hotkeyDownTimestamp = nil
+            stopAndTranscribe()
+        } else {
+            hotkeyDownTimestamp = CFAbsoluteTimeGetCurrent()
+            startRecording()
+        }
+    }
+
+    private func handleHotkeyUp() {
+        guard isRecording, let pressedAt = hotkeyDownTimestamp else { return }
+        hotkeyDownTimestamp = nil
+        let heldSeconds = CFAbsoluteTimeGetCurrent() - pressedAt
+        if heldSeconds >= 0.45 {
+            stopAndTranscribe()
+        }
+    }
+
+    func toggleRecordingFromUI() {
+        guard !isBusy else { return }
+        hotkeyDownTimestamp = nil
+        if isRecording {
+            stopAndTranscribe()
+        } else {
+            startRecording()
+        }
+    }
+
+    func cancelRecording() {
+        guard isRecording else { return }
+        stopMeterTimer()
+        captureEngine.stopAndDiscard()
+        activeRollingCoordinator = nil
+        isRecording = false
+        recordingElapsed = 0
+        backgroundChunksDone = 0
+        micLevel = 0
+        systemLevel = 0
+        statusHeadline = "Cancelled"
+        statusDetail = "Recording discarded"
+        pillController.update(viewModel: self)
+    }
+
+    // MARK: - Recording & Rolling Multi-Hour Inference
+
+    func startRecording() {
+        guard !isRecording, !isBusy else { return }
+        errorMessage = nil
+        permissionBanner = nil
+        stopPlayback()
+
+        let coordinator = RollingTranscriptionCoordinator(
+            mossService: mossService,
+            choice: mossPrecision
+        )
+        activeRollingCoordinator = coordinator
+        backgroundChunksDone = 0
+
+        do {
+            try captureEngine.start(
+                mode: captureMode,
+                storagePolicy: audioStoragePolicy,
+                saveDirectory: recordingsDirectory,
+                enableEchoCancellation: enableEchoCancellation
+            ) { [weak self] windowSlice in
+                // Triggered automatically every 30 minutes during multi-hour recordings
+                Task {
+                    await coordinator.enqueue(slice: windowSlice) { _, _ in }
+                    let doneCount = await coordinator.completedWindowsCount
+                    await MainActor.run {
+                        self?.backgroundChunksDone = doneCount
+                        self?.isModelWarmInRAM = true
+                        self?.refreshModelCacheState()
+                    }
+                }
+            }
+
+            isRecording = true
+            recordingElapsed = 0
+            statusHeadline = "Recording"
+            statusDetail = captureMode.title
+            startMeterTimer()
+            pillController.update(viewModel: self)
+        } catch {
+            activeRollingCoordinator = nil
+            isRecording = false
+            errorMessage = error.localizedDescription
+            statusHeadline = "Capture Error"
+            statusDetail = error.localizedDescription
+            pillController.update(viewModel: self)
+        }
+    }
+
+    func stopAndTranscribe() {
+        guard isRecording else { return }
+        stopMeterTimer()
+        isRecording = false
+        micLevel = 0
+        systemLevel = 0
+
+        let coordinator = activeRollingCoordinator
+        activeRollingCoordinator = nil
+
+        let summary: StoppedCaptureSummary
+        do {
+            summary = try captureEngine.stop()
+        } catch {
+            errorMessage = error.localizedDescription
+            statusHeadline = "Capture Stopped"
+            statusDetail = error.localizedDescription
+            pillController.update(viewModel: self)
+            return
+        }
+
+        if summary.hadSilentSystemTapWarning {
+            permissionBanner = "System audio delivered only silence. Check System Settings → Privacy & Security → Screen & System Audio Recording and enable YapLite."
+        }
+
+        guard let coordinator else { return }
+
+        isBusy = true
+        modelProgress = nil
+        statusHeadline = isModelWarmInRAM ? "Transcribing & Diarizing…" : "Loading MOSS 0.9B MLX…"
+        statusDetail = "\(TranscriptSegmentRecord.formatTimestamp(summary.durationSeconds)) captured"
+        pillController.update(viewModel: self)
+
+        let chosenPrecision = mossPrecision
+        let activeMode = captureMode
+        let activePaste = pasteBehavior
+
+        Task {
+            do {
+                if let finalSlice = summary.finalSlice {
+                    await coordinator.enqueue(slice: finalSlice) { [weak self] fraction, message in
+                        Task { @MainActor in
+                            guard let self else { return }
+                            if let fraction { self.modelProgress = fraction }
+                            self.statusHeadline = message
+                            self.pillController.update(viewModel: self)
+                        }
+                    }
+                }
+
+                let stitched = try await coordinator.finish(totalDurationSeconds: summary.durationSeconds)
+                self.backgroundChunksDone = 0
+                self.isModelWarmInRAM = (self.mossService.currentLoadedVariant == chosenPrecision)
+                self.refreshModelCacheState()
+
+                // Silence / dead-mic guard: discard silent files & never paste Qwen hallucinations
+                guard stitched.hadAudibleSpeech, !stitched.plainText.isEmpty else {
+                    if let savedURL = summary.savedAudioURL {
+                        try? FileManager.default.removeItem(at: savedURL)
+                    }
+                    self.isBusy = false
+                    self.modelProgress = nil
+                    self.statusHeadline = "No Speech Detected"
+                    self.statusDetail = "Check microphone power or system audio playback"
+                    self.showTransientToast("No audio signal detected (check mic / volume)")
+                    return
+                }
+
+                self.finishSession(
+                    stitched: stitched,
+                    mode: activeMode,
+                    audioFileName: summary.savedAudioURL?.lastPathComponent,
+                    customTitle: nil,
+                    pasteMode: activePaste,
+                    precision: chosenPrecision
+                )
+            } catch {
+                self.backgroundChunksDone = 0
+                self.isBusy = false
+                self.modelProgress = nil
+                self.errorMessage = error.localizedDescription
+                self.statusHeadline = "Inference Failed"
+                self.statusDetail = error.localizedDescription
+                self.pillController.update(viewModel: self)
+            }
+        }
+    }
+
+    // MARK: - Preload Model & Import Multi-Hour Files
+
+    func preloadModelNow() {
+        guard !isBusy, !isRecording else { return }
+        errorMessage = nil
+        isBusy = true
+        modelProgress = 0
+        statusHeadline = isModelCached ? "Loading MOSS into GPU…" : "Downloading MOSS (~1 GB)…"
+        statusDetail = mossPrecision.title
+        pillController.update(viewModel: self)
+
+        let chosen = mossPrecision
+        Task {
+            do {
+                _ = try await mossService.ensureLoaded(choice: chosen) { [weak self] fraction, message in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.modelProgress = fraction
+                        self.statusHeadline = message
+                        self.pillController.update(viewModel: self)
+                    }
+                }
+                self.isBusy = false
+                self.modelProgress = nil
+                self.isModelWarmInRAM = true
+                self.refreshModelCacheState()
+                self.statusHeadline = "MOSS Ready"
+                self.statusDetail = "Loaded on Apple Silicon GPU (100% offline)"
+                self.showTransientToast("MOSS model loaded & ready")
+            } catch {
+                self.isBusy = false
+                self.modelProgress = nil
+                self.errorMessage = error.localizedDescription
+                self.statusHeadline = "Model Load Failed"
+                self.statusDetail = error.localizedDescription
+                self.pillController.update(viewModel: self)
+            }
+        }
+    }
+
+    func importAndTranscribeFile() {
+        guard !isBusy, !isRecording else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Import Audio File (Supports 10+ Hour Recordings via Rolling Windows)"
+        panel.allowedContentTypes = [.audio, .wav, .mpeg4Audio, .mp3, .aiff]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
+
+        errorMessage = nil
+        isBusy = true
+        modelProgress = 0
+        statusHeadline = "Streaming \(sourceURL.lastPathComponent)…"
+        statusDetail = "Bounded 30-min MOSS windows + speaker stitching"
+        pillController.update(viewModel: self)
+
+        let chosen = mossPrecision
+        let storagePref = audioStoragePolicy
+        Task {
+            do {
+                var savedName: String? = nil
+                if storagePref != .ramOnly {
+                    let attrs = try? FileManager.default.attributesOfItem(atPath: sourceURL.path)
+                    let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+                    // Copy imported file into Recordings if reasonably sized (< 500 MB) for Studio playback
+                    if fileSize > 0 && fileSize <= 500 * 1024 * 1024 {
+                        try FileManager.default.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
+                        let copiedName = "import-\(UUID().uuidString.prefix(8))-\(sourceURL.lastPathComponent)"
+                        let destURL = recordingsDirectory.appendingPathComponent(copiedName)
+                        if (try? FileManager.default.copyItem(at: sourceURL, to: destURL)) != nil {
+                            savedName = copiedName
+                        }
+                    }
+                }
+
+                let stitched = try await mossService.transcribeAudioFileStreaming(
+                    url: sourceURL,
+                    choice: chosen
+                ) { [weak self] fraction, message in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.modelProgress = fraction
+                        self.statusHeadline = message
+                        self.pillController.update(viewModel: self)
+                    }
+                }
+
+                self.isModelWarmInRAM = true
+                self.refreshModelCacheState()
+
+                guard stitched.hadAudibleSpeech, !stitched.plainText.isEmpty else {
+                    if let savedName {
+                        try? FileManager.default.removeItem(at: recordingsDirectory.appendingPathComponent(savedName))
+                    }
+                    self.isBusy = false
+                    self.modelProgress = nil
+                    self.showTransientToast("No audible speech found in file")
+                    return
+                }
+
+                self.finishSession(
+                    stitched: stitched,
+                    mode: .systemOnly,
+                    audioFileName: savedName,
+                    customTitle: sourceURL.deletingPathExtension().lastPathComponent,
+                    pasteMode: .copyOnly,
+                    precision: chosen
+                )
+            } catch {
+                self.isBusy = false
+                self.modelProgress = nil
+                self.errorMessage = error.localizedDescription
+                self.statusHeadline = "File Import Failed"
+                self.statusDetail = error.localizedDescription
+                self.pillController.update(viewModel: self)
+            }
+        }
+    }
+
+    // MARK: - Session Management
+
+    private func finishSession(
+        stitched: StitchedTranscriptionResult,
+        mode: CaptureSourceMode,
+        audioFileName: String?,
+        customTitle: String?,
+        pasteMode: PasteBehavior,
+        precision: MossPrecisionChoice
+    ) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d, h:mm a"
+        let defaultTitle = "\(mode.title) • \(formatter.string(from: Date()))"
+
+        let session = RecordingSession(
+            title: customTitle ?? defaultTitle,
+            captureMode: mode,
+            audioFileName: audioFileName,
+            durationSeconds: stitched.durationSeconds,
+            plainText: stitched.plainText.trimmingCharacters(in: .whitespacesAndNewlines),
+            rawMossOutput: stitched.rawOutput,
+            segments: stitched.segments,
+            processingSeconds: stitched.processingSeconds,
+            realtimeThroughput: stitched.realtimeThroughput,
+            modelVariant: precision.rawValue.uppercased()
+        )
+
+        sessions.insert(session, at: 0)
+        selectedSessionID = session.id
+        saveHistory()
+
+        isBusy = false
+        modelProgress = nil
+
+        let speakerCount = max(1, session.uniqueSpeakers.count)
+        let speedString = String(format: "%.1f× real-time", session.realtimeThroughput)
+        statusHeadline = "Done (\(speakerCount) speaker\(speakerCount == 1 ? "" : "s"))"
+        statusDetail = "Processed in \(String(format: "%.1fs", session.processingSeconds)) (\(speedString))"
+
+        let outputText = session.smartPasteText(for: pasteMode)
+        if !outputText.isEmpty {
+            switch pasteMode {
+            case .saveOnly:
+                showTransientToast("Saved to Transcript Studio")
+            case .copyOnly:
+                AutoPasteService.copyToClipboard(outputText)
+                showTransientToast("Copied transcript to clipboard")
+            case .autoSmart, .plainText, .speakerLabeled:
+                let didPaste = AutoPasteService.copyAndPasteAtCursor(outputText, allowSimulatedPaste: true)
+                if didPaste {
+                    showTransientToast("Pasted at cursor (\(speakerCount) speaker\(speakerCount == 1 ? "" : "s"))")
+                } else {
+                    showTransientToast("Copied to clipboard (grant Accessibility for auto-paste)")
+                }
+            }
+        } else {
+            showTransientToast("No speech detected in recording")
+        }
+
+        if autoGenerateGeminiNotes && session.durationSeconds >= 30 && !session.plainText.isEmpty {
+            generateGeminiNotes(for: session.id)
+        }
+    }
+
+    // MARK: - AI CLI Notes Generation (Antigravity `agy` / Gemini / Ollama)
+
+    var resolvedNotesCLIPath: String? {
+        GeminiCLIService.resolveBinary(for: notesCLIProvider)
+    }
+
+    func resetGeminiPromptToDefault() {
+        geminiPrompt = GeminiCLIService.defaultPrompt
+    }
+
+    func generateGeminiNotes(for sessionID: UUID) {
+        guard !summarizingSessionIDs.contains(sessionID),
+              let session = sessions.first(where: { $0.id == sessionID })
+        else { return }
+
+        errorMessage = nil
+        summarizingSessionIDs.insert(sessionID)
+
+        let providerSnapshot = notesCLIProvider
+        let promptSnapshot = geminiPrompt
+        let modelSnapshot = geminiModelOverride
+
+        Task {
+            do {
+                let notes = try await GeminiCLIService.generateNotes(
+                    for: session,
+                    provider: providerSnapshot,
+                    prompt: promptSnapshot,
+                    modelOverride: modelSnapshot
+                )
+                self.summarizingSessionIDs.remove(sessionID)
+                if let idx = self.sessions.firstIndex(where: { $0.id == sessionID }) {
+                    self.sessions[idx].geminiNotes = notes
+                    self.sessions[idx].geminiGeneratedAt = Date()
+                    self.saveHistory()
+                }
+                self.showTransientToast("\(providerSnapshot.shortName) notes & takeaways ready")
+            } catch {
+                self.summarizingSessionIDs.remove(sessionID)
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func renameSpeaker(sessionID: UUID, speakerId: String, newName: String) {
+        guard let idx = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            sessions[idx].speakerAliases.removeValue(forKey: speakerId)
+        } else {
+            sessions[idx].speakerAliases[speakerId] = trimmed
+        }
+        saveHistory()
+    }
+
+    func renameSession(sessionID: UUID, newTitle: String) {
+        guard let idx = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        sessions[idx].title = trimmed
+        saveHistory()
+    }
+
+    func deleteSession(_ session: RecordingSession) {
+        if playingSessionID == session.id {
+            stopPlayback()
+        }
+        if let file = session.audioFileName {
+            let url = recordingsDirectory.appendingPathComponent(file)
+            try? FileManager.default.removeItem(at: url)
+        }
+        sessions.removeAll { $0.id == session.id }
+        if selectedSessionID == session.id {
+            selectedSessionID = sessions.first?.id
+        }
+        saveHistory()
+    }
+
+    // MARK: - Playback
+
+    func togglePlayback(for session: RecordingSession) {
+        if playingSessionID == session.id {
+            stopPlayback()
+            return
+        }
+        stopPlayback()
+        guard let fileName = session.audioFileName else { return }
+        let url = recordingsDirectory.appendingPathComponent(fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.prepareToPlay()
+            player.play()
+            audioPlayer = player
+            playingSessionID = session.id
+        } catch {
+            errorMessage = "Audio playback failed: \(error.localizedDescription)"
+        }
+    }
+
+    func stopPlayback() {
+        audioPlayer?.stop()
+        audioPlayer = nil
+        playingSessionID = nil
+    }
+
+    func revealAudioInFinder(for session: RecordingSession) {
+        guard let fileName = session.audioFileName else { return }
+        let url = recordingsDirectory.appendingPathComponent(fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    // MARK: - Helpers
+
+    func refreshModelCacheState() {
+        isModelCached = MossEngineService.isCachedLocally(mossPrecision)
+        isModelWarmInRAM = (mossService.currentLoadedVariant == mossPrecision)
+    }
+
+    private func startMeterTimer() {
+        stopMeterTimer()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isRecording else { return }
+                let levels = self.captureEngine.currentLevels
+                self.micLevel = levels.mic
+                self.systemLevel = levels.system
+                self.recordingElapsed = levels.elapsed
+
+                let stats = self.captureEngine.systemTapStats
+                if self.captureMode.usesSystemAudio,
+                   levels.elapsed > 3.0,
+                   stats.framesCaptured > 16_000,
+                   stats.nonSilentFrames == 0,
+                   self.permissionBanner == nil {
+                    self.permissionBanner = "System audio tap is receiving silence—play audio or grant YapLite System Audio Recording permission in System Settings."
+                }
+            }
+        }
+    }
+
+    private func stopMeterTimer() {
+        meterTimer?.invalidate()
+        meterTimer = nil
+    }
+
+    private func showTransientToast(_ message: String) {
+        toastMessage = message
+        pillController.update(viewModel: self)
+        Task {
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if self.toastMessage == message {
+                self.toastMessage = nil
+                self.pillController.update(viewModel: self)
+            }
+        }
+    }
+
+    private func migrateLegacyAppSupportIfNeeded() {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: appSupportDirectory.path),
+           fm.fileExists(atPath: legacyAppSupportDirectory.path) {
+            try? fm.moveItem(at: legacyAppSupportDirectory, to: appSupportDirectory)
+        }
+    }
+
+    private func loadHistory() {
+        guard FileManager.default.fileExists(atPath: historyFileURL.path),
+              let data = try? Data(contentsOf: historyFileURL),
+              let decoded = try? JSONDecoder().decode([RecordingSession].self, from: data)
+        else {
+            return
+        }
+        sessions = decoded
+        selectedSessionID = sessions.first?.id
+    }
+
+    private func saveHistory() {
+        do {
+            try FileManager.default.createDirectory(at: appSupportDirectory, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(sessions)
+            try data.write(to: historyFileURL, options: .atomic)
+        } catch {
+            // Non-fatal persistence failure
+        }
+    }
+}
