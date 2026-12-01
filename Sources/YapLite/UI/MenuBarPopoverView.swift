@@ -33,8 +33,6 @@ struct MenuBarPopoverView: View {
 
             sourceSelectorGroup
 
-            modelStatusRow
-
             if let latest = viewModel.sessions.first {
                 Rectangle()
                     .fill(YapTheme.hairline)
@@ -58,13 +56,17 @@ struct MenuBarPopoverView: View {
 
     private var headerSection: some View {
         HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("YapLite")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(YapTheme.inkPrimary)
+            Text("YapLite")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(YapTheme.inkPrimary)
 
-                Text("Local audio tap & diarizer")
-                    .font(.system(size: 12, weight: .regular))
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(viewModel.isModelWarmInRAM ? YapTheme.positive : YapTheme.ember)
+                    .frame(width: 6, height: 6)
+
+                Text(viewModel.isModelWarmInRAM ? "Ready" : "Loading")
+                    .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(YapTheme.inkMuted)
             }
 
@@ -255,72 +257,6 @@ struct MenuBarPopoverView: View {
         case .systemOnly:
             return "speaker.wave.2"
         }
-    }
-
-    // MARK: - Model Status Bar
-
-    private var modelStatusRow: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(viewModel.isModelWarmInRAM ? YapTheme.positive : (viewModel.isModelCached ? YapTheme.inkMuted : YapTheme.ember))
-                .frame(width: 6, height: 6)
-
-            Text("MOSS 0.9B · \(viewModel.mossPrecision.rawValue.uppercased())")
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(YapTheme.inkSecondary)
-
-            Text("·")
-                .foregroundStyle(YapTheme.inkMuted)
-
-            Text(modelStateShort)
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(YapTheme.inkMuted)
-                .lineLimit(1)
-
-            Spacer()
-
-            if !viewModel.isModelWarmInRAM && !viewModel.isBusy && !viewModel.isRecording {
-                Button {
-                    viewModel.preloadModelNow()
-                } label: {
-                    Text(viewModel.isModelCached ? "Load" : "Download")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(YapTheme.inkPrimary)
-                        .padding(.horizontal, 8)
-                        .frame(height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(YapTheme.raised)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(YapTheme.card)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(YapTheme.hairline, lineWidth: 1)
-        )
-    }
-
-    private var modelStateShort: String {
-        if viewModel.isModelWarmInRAM {
-            return "GPU active"
-        }
-        if viewModel.isModelCached {
-            return "Offline ready"
-        }
-        return "1 GB download"
     }
 
     // MARK: - Latest Transcript Preview

@@ -31,6 +31,7 @@ final class AppViewModel: ObservableObject {
         didSet {
             UserDefaults.standard.set(mossPrecision.rawValue, forKey: "yaplite.mossPrecision")
             refreshModelCacheState()
+            warmUpModelSilently()
         }
     }
 
@@ -76,6 +77,7 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var modelProgress: Double? = nil
     @Published private(set) var isModelCached: Bool = false
     @Published private(set) var isModelWarmInRAM: Bool = false
+    @Published private(set) var isWarmingModelInBackground: Bool = false
 
     @Published var errorMessage: String? = nil
     @Published var permissionBanner: String? = nil
@@ -151,6 +153,7 @@ final class AppViewModel: ObservableObject {
         loadHistory()
         refreshModelCacheState()
         bindGlobalHotkey()
+        warmUpModelSilently()
     }
 
     // MARK: - Global Hotkey (Tap to Latch OR Hold to Push-to-Talk)
@@ -354,42 +357,38 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Preload Model & Import Multi-Hour Files
+    // MARK: - Automatic Silent Model Preload & File Import
 
-    func preloadModelNow() {
-        guard !isBusy, !isRecording else { return }
-        errorMessage = nil
-        isBusy = true
-        modelProgress = 0
-        statusHeadline = isModelCached ? "Loading MOSS into GPU…" : "Downloading MOSS (~1 GB)…"
-        statusDetail = mossPrecision.title
-        pillController.update(viewModel: self)
-
+    func warmUpModelSilently() {
+        guard !isWarmingModelInBackground else { return }
         let chosen = mossPrecision
+        if mossService.currentLoadedVariant == chosen {
+            isModelWarmInRAM = true
+            return
+        }
+
+        isWarmingModelInBackground = true
+        let needsDownload = !isModelCached
+        if needsDownload {
+            modelProgress = 0
+        }
+
         Task {
             do {
-                _ = try await mossService.ensureLoaded(choice: chosen) { [weak self] fraction, message in
+                _ = try await mossService.ensureLoaded(choice: chosen) { [weak self] fraction, _ in
+                    guard needsDownload else { return }
                     Task { @MainActor in
-                        guard let self else { return }
-                        self.modelProgress = fraction
-                        self.statusHeadline = message
-                        self.pillController.update(viewModel: self)
+                        self?.modelProgress = fraction
                     }
                 }
-                self.isBusy = false
+                self.isWarmingModelInBackground = false
                 self.modelProgress = nil
                 self.isModelWarmInRAM = true
                 self.refreshModelCacheState()
-                self.statusHeadline = "MOSS Ready"
-                self.statusDetail = "Loaded on Apple Silicon GPU (100% offline)"
-                self.showTransientToast("MOSS model loaded & ready")
             } catch {
-                self.isBusy = false
+                self.isWarmingModelInBackground = false
                 self.modelProgress = nil
                 self.errorMessage = error.localizedDescription
-                self.statusHeadline = "Model Load Failed"
-                self.statusDetail = error.localizedDescription
-                self.pillController.update(viewModel: self)
             }
         }
     }
