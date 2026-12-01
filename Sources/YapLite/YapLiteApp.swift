@@ -29,6 +29,6 @@ struct YapLiteApp: App {
         Window("YapLite Transcript Studio", id: "studio") {
             TranscriptStudioView(viewModel: viewModel)
         }
-        .defaultSize(width: 900, height: 600)
+        .defaultSize(width: 980, height: 600)
     }
 }

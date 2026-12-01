@@ -41,6 +41,17 @@ enum CaptureSourceMode: String, CaseIterable, Codable, Identifiable {
         }
     }
 
+    var compactBracketLabel: String {
+        switch self {
+        case .systemAndMic:
+            return "[Sys+Mic]"
+        case .micOnly:
+            return "[Mic]"
+        case .systemOnly:
+            return "[Sys]"
+        }
+    }
+
     var usesMicrophone: Bool {
         self == .micOnly || self == .systemAndMic
     }
@@ -204,6 +215,21 @@ struct TranscriptSegmentRecord: Codable, Identifiable, Equatable {
         return String(format: "%02d:%02d", mins, secs)
     }
 
+    static func formatCompactTimestamp(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded(.down)))
+        let hrs = total / 3600
+        let mins = (total % 3600) / 60
+        let secs = total % 60
+        if hrs > 0 {
+            return String(format: "%d:%02d:%02d", hrs, mins, secs)
+        }
+        return String(format: "%d:%02d", mins, secs)
+    }
+
+    var compactStartLabel: String {
+        Self.formatCompactTimestamp(startTime)
+    }
+
     var timeRangeLabel: String {
         "\(Self.formatTimestamp(startTime)) – \(Self.formatTimestamp(endTime))"
     }
@@ -237,6 +263,17 @@ struct RecordingSession: Codable, Identifiable, Equatable {
         return ordered
     }
 
+    private static let compactDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "dd-MM-yy HH:mm"
+        return df
+    }()
+
+    var compactDateTimeLabel: String {
+        Self.compactDateFormatter.string(from: createdAt)
+    }
+
     func displayName(for speakerId: String) -> String {
         if let alias = speakerAliases[speakerId]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !alias.isEmpty {
@@ -252,11 +289,23 @@ struct RecordingSession: Codable, Identifiable, Equatable {
         return segments.map { seg in
             let speaker = displayName(for: seg.speakerId)
             if includeTimestamps {
-                return "[\(seg.timeRangeLabel)] \(speaker): \(seg.text)"
+                return "[\(seg.compactStartLabel)] \(speaker): \(seg.text)"
             } else {
                 return "\(speaker): \(seg.text)"
             }
         }.joined(separator: "\n")
+    }
+
+    var combinedNotesAndTranscript: String {
+        var parts: [String] = ["# \(title) (\(compactDateTimeLabel))"]
+        if let notes = geminiNotes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+            parts.append(notes)
+        }
+        let body = formattedTranscript(includeTimestamps: true)
+        if !body.isEmpty {
+            parts.append("## Transcript\n\n\(body)")
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     func smartPasteText(for behavior: PasteBehavior) -> String {

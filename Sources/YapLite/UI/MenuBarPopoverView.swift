@@ -337,9 +337,10 @@ struct MenuBarPopoverView: View {
     private var footerActions: some View {
         HStack {
             Button {
+                viewModel.selectedSessionID = nil
                 openStudioWindow()
             } label: {
-                Label("Transcript Studio", systemImage: "sidebar.left")
+                Label("Transcript Studio", systemImage: "tablecells")
                     .font(.system(size: 11.5, weight: .medium))
             }
             .buttonStyle(.plain)

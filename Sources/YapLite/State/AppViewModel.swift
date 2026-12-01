@@ -503,7 +503,7 @@ final class AppViewModel: ObservableObject {
         )
 
         sessions.insert(session, at: 0)
-        selectedSessionID = session.id
+        sessions.sort { $0.createdAt > $1.createdAt }
         saveHistory()
 
         isBusy = false
@@ -714,8 +714,8 @@ final class AppViewModel: ObservableObject {
         else {
             return
         }
-        sessions = decoded
-        selectedSessionID = sessions.first?.id
+        sessions = decoded.sorted { $0.createdAt > $1.createdAt }
+        selectedSessionID = nil
     }
 
     private func saveHistory() {

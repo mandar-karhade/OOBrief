@@ -2,52 +2,94 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum StudioPaneMode: String, CaseIterable, Identifiable {
+private enum DetailTabMode: String, CaseIterable, Identifiable {
     case transcript = "Transcript"
-    case split = "Split"
     case notes = "AI Notes"
 
     var id: String { rawValue }
+}
+
+private struct SpeakerTurnGroup: Identifiable {
+    let id: UUID
+    let speakerId: String
+    let startTime: Double
+    var segments: [TranscriptSegmentRecord]
 }
 
 struct TranscriptStudioView: View {
     @ObservedObject var viewModel: AppViewModel
     @State private var searchQuery: String = ""
     @State private var showingSettings: Bool = false
-    @State private var paneMode: StudioPaneMode = .split
-    @State private var editingSpeakerId: String? = nil
+    @State private var detailTab: DetailTabMode = .transcript
+    /// Default 1/3 table — 2/3 transcript split when a row is active.
+    @State private var splitRatio: CGFloat = 0.34
+    @State private var editingSpeakerKey: String? = nil
     @State private var speakerAliasDraft: String = ""
+    @State private var copiedBadgeText: String? = nil
 
-    private var filteredSessions: [RecordingSession] {
+    /// Always sorted newest-first (`createdAt` descending).
+    private var sortedFilteredSessions: [RecordingSession] {
+        let ordered = viewModel.sessions.sorted { $0.createdAt > $1.createdAt }
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return viewModel.sessions }
-        return viewModel.sessions.filter { session in
+        guard !q.isEmpty else { return ordered }
+        return ordered.filter { session in
             session.title.localizedCaseInsensitiveContains(q)
                 || session.plainText.localizedCaseInsensitiveContains(q)
+                || session.compactDateTimeLabel.localizedCaseInsensitiveContains(q)
                 || (session.geminiNotes?.localizedCaseInsensitiveContains(q) ?? false)
                 || session.segments.contains(where: { $0.text.localizedCaseInsensitiveContains(q) })
         }
     }
 
-    private var selectedSession: RecordingSession? {
-        if let id = viewModel.selectedSessionID,
-           let match = viewModel.sessions.first(where: { $0.id == id }) {
-            return match
-        }
-        return viewModel.sessions.first
+    private var openSession: RecordingSession? {
+        guard let id = viewModel.selectedSessionID else { return nil }
+        return viewModel.sessions.first { $0.id == id }
     }
 
     var body: some View {
-        NavigationSplitView {
-            sidebarContent
-                .navigationSplitViewColumnWidth(min: 240, ideal: 270, max: 340)
-        } detail: {
-            if let session = selectedSession {
-                sessionDetailView(session)
-            } else {
+        VStack(spacing: 0) {
+            if let err = viewModel.errorMessage {
+                errorBanner(err)
+                Divider()
+            }
+
+            if viewModel.sessions.isEmpty {
                 emptyStateView
+            } else {
+                GeometryReader { geo in
+                    let isDrawerOpen = (openSession != nil)
+                    let minTableW: CGFloat = 310
+                    let minDetailW: CGFloat = 380
+                    let clampedTableW = min(
+                        max(minTableW, geo.size.width * splitRatio),
+                        max(minTableW, geo.size.width - minDetailW)
+                    )
+                    let activeTableWidth = isDrawerOpen ? clampedTableW : geo.size.width
+
+                    HStack(spacing: 0) {
+                        mainTablePane(isCompact: isDrawerOpen)
+                            .frame(width: activeTableWidth, height: geo.size.height)
+
+                        if let session = openSession {
+                            DraggableSplitDivider { deltaX in
+                                let currentPx = geo.size.width * splitRatio
+                                let updatedRatio = (currentPx + deltaX) / max(geo.size.width, 1)
+                                splitRatio = min(0.68, max(0.28, updatedRatio))
+                            }
+
+                            detailDrawerPane(session)
+                                .frame(
+                                    width: max(0, geo.size.width - activeTableWidth - 7),
+                                    height: geo.size.height
+                                )
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
+                    .animation(.spring(response: 0.25, dampingFraction: 0.88), value: viewModel.selectedSessionID)
+                }
             }
         }
+        .searchable(text: $searchQuery, prompt: "Search transcripts & notes")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -77,211 +119,171 @@ struct TranscriptStudioView: View {
         .sheet(isPresented: $showingSettings) {
             PreferencesSheetView(viewModel: viewModel)
         }
-        .frame(minWidth: 920, minHeight: 580)
+        .frame(minWidth: 920, minHeight: 540)
     }
 
-    // MARK: - Sidebar
+    // MARK: - Main Compact Table (100% width idle, 1/3 width when row selected)
 
-    private var sidebarContent: some View {
-        List(selection: $viewModel.selectedSessionID) {
-            ForEach(filteredSessions) { session in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 5) {
-                        Text(session.title)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .lineLimit(1)
-                        Spacer(minLength: 2)
-                        if viewModel.summarizingSessionIDs.contains(session.id) {
-                            ProgressView()
-                                .controlSize(.mini)
-                        } else if session.geminiNotes != nil {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.teal)
-                                .help("Gemini notes generated")
-                        }
-                    }
+    private func mainTablePane(isCompact: Bool) -> some View {
+        VStack(spacing: 0) {
+            tableHeaderBar(isCompact: isCompact)
+            Divider()
 
-                    Text(session.plainText.isEmpty ? "No speech detected" : session.plainText)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-
-                    HStack(spacing: 6) {
-                        Image(systemName: session.captureMode.symbolName)
-                            .font(.system(size: 9.5))
-                        Text(TranscriptSegmentRecord.formatTimestamp(session.durationSeconds))
-                            .font(.system(size: 10, design: .monospaced))
-                        Text("•")
-                        Text("\(max(1, session.uniqueSpeakers.count)) spk")
-                            .font(.system(size: 10))
-                    }
-                    .foregroundStyle(.tertiary)
-                }
-                .padding(.vertical, 4)
-                .tag(session.id)
-                .contextMenu {
-                    Button("Summarize with \(viewModel.notesCLIProvider.shortName) CLI") {
-                        viewModel.generateGeminiNotes(for: session.id)
-                    }
-                    Divider()
-                    Button("Copy Plain Text") {
-                        AutoPasteService.copyToClipboard(session.plainText)
-                    }
-                    Button("Copy Diarized Transcript") {
-                        AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: true))
-                    }
-                    if let notes = session.geminiNotes {
-                        Button("Copy AI Notes (Markdown)") {
-                            AutoPasteService.copyToClipboard(notes)
-                        }
-                    }
-                    if session.audioFileName != nil {
-                        Button("Reveal Audio File in Finder") {
-                            viewModel.revealAudioInFinder(for: session)
-                        }
-                    }
-                    Divider()
-                    Button("Delete Recording", role: .destructive) {
-                        viewModel.deleteSession(session)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(sortedFilteredSessions) { session in
+                        let isSelected = (viewModel.selectedSessionID == session.id)
+                        SessionTableRowView(
+                            session: session,
+                            isSelected: isSelected,
+                            isCompact: isCompact,
+                            isPlaying: viewModel.playingSessionID == session.id,
+                            isSummarizing: viewModel.summarizingSessionIDs.contains(session.id),
+                            providerShortName: viewModel.notesCLIProvider.shortName,
+                            onSelectRow: {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                                    // Clicking back on the same row closes the right pane
+                                    if viewModel.selectedSessionID == session.id {
+                                        viewModel.selectedSessionID = nil
+                                    } else {
+                                        detailTab = .transcript
+                                        viewModel.selectedSessionID = session.id
+                                    }
+                                }
+                            },
+                            onTogglePlay: {
+                                viewModel.togglePlayback(for: session)
+                            },
+                            onTriggerAI: {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                                    viewModel.selectedSessionID = session.id
+                                    detailTab = .notes
+                                }
+                                if session.geminiNotes == nil {
+                                    viewModel.generateGeminiNotes(for: session.id)
+                                }
+                            },
+                            onRegenerateAI: {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                                    viewModel.selectedSessionID = session.id
+                                    detailTab = .notes
+                                }
+                                viewModel.generateGeminiNotes(for: session.id)
+                            },
+                            onCopyFeedback: { label in
+                                showCopiedBadge(label)
+                            },
+                            onExportMarkdown: {
+                                exportMarkdownBundle(for: session)
+                            },
+                            onRevealFinder: {
+                                viewModel.revealAudioInFinder(for: session)
+                            },
+                            onDelete: {
+                                viewModel.deleteSession(session)
+                            }
+                        )
+                        Divider()
+                            .opacity(0.45)
                     }
                 }
             }
         }
-        .searchable(text: $searchQuery, prompt: "Search transcripts & notes")
+        .background(Color(nsColor: .controlBackgroundColor))
     }
 
-    // MARK: - Session Detail
+    private func tableHeaderBar(isCompact: Bool) -> some View {
+        HStack(spacing: isCompact ? 6 : 10) {
+            Text("Date / Time")
+                .frame(width: isCompact ? 94 : 108, alignment: .leading)
 
-    private func sessionDetailView(_ session: RecordingSession) -> some View {
+            Text("Source")
+                .frame(width: isCompact ? 56 : 68, alignment: .leading)
+
+            Text("Dur")
+                .frame(width: isCompact ? 40 : 48, alignment: .trailing)
+
+            if !isCompact {
+                Text("Spk")
+                    .frame(width: 44, alignment: .trailing)
+
+                Text("Preview")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 8)
+            } else {
+                Spacer(minLength: 0)
+            }
+
+            Text("Actions")
+                .frame(width: isCompact ? 68 : 78, alignment: .trailing)
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, isCompact ? 10 : 14)
+        .padding(.vertical, 8)
+        .background(Color.primary.opacity(0.03))
+    }
+
+    // MARK: - Right 2/3 Pane (Minimal Top Bar: Transcript | AI Notes + Copy Menu)
+
+    private func detailDrawerPane(_ session: RecordingSession) -> some View {
         let isSummarizing = viewModel.summarizingSessionIDs.contains(session.id)
 
         return VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 10) {
-                    TextField(
-                        "Session Title",
-                        text: Binding(
-                            get: { session.title },
-                            set: { viewModel.renameSession(sessionID: session.id, newTitle: $0) }
-                        )
-                    )
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 18, weight: .semibold))
-
-                    Spacer()
-
-                    Picker("", selection: $paneMode) {
-                        ForEach(StudioPaneMode.allCases) { m in
-                            Text(m.rawValue).tag(m)
-                        }
+            HStack(alignment: .center, spacing: 10) {
+                Picker("", selection: $detailTab) {
+                    ForEach(DetailTabMode.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 230)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 176)
 
+                if let badge = copiedBadgeText {
+                    Text(badge)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.green)
+                        .transition(.opacity)
+                }
+
+                Spacer()
+
+                if detailTab == .notes {
                     Button {
-                        if paneMode == .transcript {
-                            paneMode = .split
-                        }
                         viewModel.generateGeminiNotes(for: session.id)
                     } label: {
                         if isSummarizing {
-                            HStack(spacing: 5) {
-                                ProgressView().controlSize(.mini)
-                                Text("Summarizing…")
-                            }
+                            ProgressView().controlSize(.mini)
                         } else {
-                            Label(
-                                session.geminiNotes == nil ? "AI Notes" : "Regenerate",
-                                systemImage: "sparkles"
-                            )
+                            Label(session.geminiNotes == nil ? "Generate" : "Regenerate", systemImage: "sparkles")
                         }
                     }
                     .controlSize(.small)
+                    .buttonStyle(.bordered)
                     .disabled(isSummarizing || session.plainText.isEmpty)
+                }
 
-                    if session.audioFileName != nil {
-                        Button {
-                            viewModel.togglePlayback(for: session)
-                        } label: {
-                            Label(
-                                viewModel.playingSessionID == session.id ? "Stop" : "Play",
-                                systemImage: viewModel.playingSessionID == session.id ? "stop.fill" : "play.fill"
-                            )
-                        }
-                        .controlSize(.small)
+                Menu {
+                    copyMenuActions(for: session)
+                    Divider()
+                    Button("Export Markdown File (.md)…") {
+                        exportMarkdownBundle(for: session)
                     }
-
-                    Menu {
-                        if let notes = session.geminiNotes {
-                            Button("Copy Gemini Notes (Markdown)") {
-                                AutoPasteService.copyToClipboard(notes)
-                            }
-                            Divider()
-                        }
-                        Button("Copy Plain Text") {
-                            AutoPasteService.copyToClipboard(session.plainText)
-                        }
-                        Button("Copy Speaker-Labeled (No Timestamps)") {
-                            AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: false))
-                        }
-                        Button("Copy Full Timestamped Transcript") {
-                            AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: true))
-                        }
-                        Divider()
-                        Button("Export Markdown File (.md)…") {
-                            exportMarkdownBundle(for: session)
-                        }
-                        if session.audioFileName != nil {
-                            Button("Reveal Audio File in Finder") {
-                                viewModel.revealAudioInFinder(for: session)
-                            }
-                        }
-                    } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
-                    }
-                    .controlSize(.small)
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
                 }
-
-                HStack(spacing: 14) {
-                    Label(session.captureMode.title, systemImage: session.captureMode.symbolName)
-                    Text("•")
-                    Text("Duration \(TranscriptSegmentRecord.formatTimestamp(session.durationSeconds))")
-                    Text("•")
-                    Text(String(format: "MOSS %@ • %.1f× real-time", session.modelVariant, session.realtimeThroughput))
-                }
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-
-                if !session.uniqueSpeakers.isEmpty {
-                    speakerRenameStrip(session)
-                }
+                .controlSize(.small)
             }
-            .padding(18)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(Color.primary.opacity(0.02))
 
             Divider()
 
-            if let err = viewModel.errorMessage {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                    Text(err)
-                        .font(.system(size: 11.5))
-                    Spacer()
-                    Button("Dismiss") {
-                        viewModel.errorMessage = nil
-                    }
-                    .controlSize(.mini)
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-                .background(Color.red.opacity(0.09))
-                Divider()
-            }
-
-            switch paneMode {
+            switch detailTab {
             case .transcript:
-                transcriptScrollPane(session)
+                compactTranscriptPane(session)
             case .notes:
                 GeminiNotesPaneView(
                     session: session,
@@ -289,44 +291,214 @@ struct TranscriptStudioView: View {
                     isSummarizing: isSummarizing,
                     onGenerate: { viewModel.generateGeminiNotes(for: session.id) }
                 )
-            case .split:
-                HSplitView {
-                    transcriptScrollPane(session)
-                        .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+    }
 
-                    GeminiNotesPaneView(
-                        session: session,
-                        providerName: viewModel.notesCLIProvider.shortName,
-                        isSummarizing: isSummarizing,
-                        onGenerate: { viewModel.generateGeminiNotes(for: session.id) }
+    @ViewBuilder
+    private func copyMenuActions(for session: RecordingSession) -> some View {
+        Button("Copy Transcript Only (Plain Text)") {
+            AutoPasteService.copyToClipboard(session.plainText)
+            showCopiedBadge("Copied plain transcript")
+        }
+        Button("Copy Transcript with Speakers") {
+            AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: false))
+            showCopiedBadge("Copied speaker transcript")
+        }
+        Button("Copy Transcript with Timestamps") {
+            AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: true))
+            showCopiedBadge("Copied timestamped transcript")
+        }
+
+        Divider()
+
+        if let notes = session.geminiNotes, !notes.isEmpty {
+            Button("Copy AI Notes Only (Markdown)") {
+                AutoPasteService.copyToClipboard(notes)
+                showCopiedBadge("Copied AI notes")
+            }
+            Button("Copy AI Notes + Transcript") {
+                AutoPasteService.copyToClipboard(session.combinedNotesAndTranscript)
+                showCopiedBadge("Copied notes + transcript")
+            }
+        } else {
+            Button("Copy AI Notes Only (None Yet)") {}
+                .disabled(true)
+        }
+    }
+
+    // MARK: - Grouped Speaker Turns + Ultra-Compact Timestamps
+
+    private func groupTurns(for session: RecordingSession) -> [SpeakerTurnGroup] {
+        var groups: [SpeakerTurnGroup] = []
+        for seg in session.segments {
+            if let lastIdx = groups.indices.last,
+               groups[lastIdx].speakerId == seg.speakerId {
+                groups[lastIdx].segments.append(seg)
+            } else {
+                groups.append(
+                    SpeakerTurnGroup(
+                        id: seg.id,
+                        speakerId: seg.speakerId,
+                        startTime: seg.startTime,
+                        segments: [seg]
                     )
-                    .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
+                )
+            }
+        }
+        return groups
+    }
+
+    private func compactTranscriptPane(_ session: RecordingSession) -> some View {
+        let turns = groupTurns(for: session)
+        return ScrollView {
+            if turns.isEmpty {
+                Text(session.plainText.isEmpty ? "No speech segments decoded." : session.plainText)
+                    .font(.system(size: 13.5))
+                    .lineSpacing(3.5)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(18)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(turns) { turn in
+                        let tint = Self.color(for: turn.speakerId)
+                        let popKey = "\(turn.id.uuidString)-\(turn.speakerId)"
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Button {
+                                    speakerAliasDraft = session.speakerAliases[turn.speakerId] ?? ""
+                                    editingSpeakerKey = popKey
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Circle()
+                                            .fill(tint)
+                                            .frame(width: 6.5, height: 6.5)
+                                        Text(session.displayName(for: turn.speakerId))
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(tint)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .help("Click to rename \(turn.speakerId)")
+                                .popover(
+                                    isPresented: Binding(
+                                        get: { editingSpeakerKey == popKey },
+                                        set: { if !$0 { editingSpeakerKey = nil } }
+                                    )
+                                ) {
+                                    speakerRenamePopover(session: session, speakerId: turn.speakerId)
+                                }
+
+                                Text(TranscriptSegmentRecord.formatCompactTimestamp(turn.startTime))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                            }
+
+                            flowingTurnText(turn.segments)
+                                .lineSpacing(3.5)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 10)
+                                .overlay(alignment: .leading) {
+                                    RoundedRectangle(cornerRadius: 1)
+                                        .fill(tint.opacity(0.35))
+                                        .frame(width: 2)
+                                }
+                        }
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+            }
+        }
+    }
+
+    private func flowingTurnText(_ segments: [TranscriptSegmentRecord]) -> Text {
+        var combined = Text("")
+        for (idx, seg) in segments.enumerated() {
+            if idx == 0 {
+                combined = combined + Text(seg.text)
+                    .font(.system(size: 13.5))
+            } else {
+                combined = combined
+                    + Text("  \(seg.compactStartLabel) ")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundColor(.secondary)
+                    + Text(seg.text)
+                        .font(.system(size: 13.5))
+            }
+        }
+        return combined
+    }
+
+    private func speakerRenamePopover(session: RecordingSession, speakerId: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Rename \(speakerId)")
+                .font(.system(size: 12, weight: .semibold))
+            TextField("e.g. Mandar, Host, Alex", text: $speakerAliasDraft)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 190)
+                .onSubmit {
+                    viewModel.renameSpeaker(
+                        sessionID: session.id,
+                        speakerId: speakerId,
+                        newName: speakerAliasDraft
+                    )
+                    editingSpeakerKey = nil
+                }
+            HStack {
+                Button("Reset") {
+                    viewModel.renameSpeaker(sessionID: session.id, speakerId: speakerId, newName: "")
+                    editingSpeakerKey = nil
+                }
+                Spacer()
+                Button("Save") {
+                    viewModel.renameSpeaker(
+                        sessionID: session.id,
+                        speakerId: speakerId,
+                        newName: speakerAliasDraft
+                    )
+                    editingSpeakerKey = nil
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.small)
+        }
+        .padding(12)
+    }
+
+    private func showCopiedBadge(_ message: String) {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            copiedBadgeText = "✓ \(message)"
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            if copiedBadgeText == "✓ \(message)" {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    copiedBadgeText = nil
                 }
             }
         }
     }
 
-    private func transcriptScrollPane(_ session: RecordingSession) -> some View {
-        ScrollView {
-            if session.segments.isEmpty {
-                Text(session.plainText.isEmpty ? "No speech segments decoded." : session.plainText)
-                    .font(.system(size: 13.5))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-            } else {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(session.segments) { segment in
-                        SegmentRowView(
-                            segment: segment,
-                            displayName: session.displayName(for: segment.speakerId),
-                            speakerColor: Self.color(for: segment.speakerId)
-                        )
-                    }
-                }
-                .padding(18)
+    private func errorBanner(_ err: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+            Text(err)
+                .font(.system(size: 11.5))
+            Spacer()
+            Button("Dismiss") {
+                viewModel.errorMessage = nil
             }
+            .controlSize(.mini)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.red.opacity(0.09))
     }
 
     private func exportMarkdownBundle(for session: RecordingSession) {
@@ -338,95 +510,7 @@ struct TranscriptStudioView: View {
         panel.nameFieldStringValue = "\(safeTitle).md"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
-
-        var md = "# \(session.title)\n\n"
-        if let notes = session.geminiNotes, !notes.isEmpty {
-            md += notes + "\n\n---\n\n"
-        }
-        md += "## Full Diarized Transcript\n\n"
-        md += session.formattedTranscript(includeTimestamps: true) + "\n"
-        try? md.write(to: url, atomically: true, encoding: .utf8)
-    }
-
-    private func speakerRenameStrip(_ session: RecordingSession) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Text("Speakers (click to rename):")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-
-                ForEach(session.uniqueSpeakers, id: \.self) { speakerId in
-                    let tint = Self.color(for: speakerId)
-                    Button {
-                        speakerAliasDraft = session.speakerAliases[speakerId] ?? ""
-                        editingSpeakerId = speakerId
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(tint)
-                                .frame(width: 7, height: 7)
-                            Text(session.displayName(for: speakerId))
-                                .font(.system(size: 11.5, weight: .medium))
-                            if session.speakerAliases[speakerId] != nil {
-                                Text("(\(speakerId))")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Image(systemName: "pencil")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(tint.opacity(0.12))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .popover(
-                        isPresented: Binding(
-                            get: { editingSpeakerId == speakerId },
-                            set: { if !$0 { editingSpeakerId = nil } }
-                        )
-                    ) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Rename \(speakerId)")
-                                .font(.system(size: 12, weight: .semibold))
-                            TextField("e.g. Mandar, Host, Alex", text: $speakerAliasDraft)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 190)
-                                .onSubmit {
-                                    viewModel.renameSpeaker(
-                                        sessionID: session.id,
-                                        speakerId: speakerId,
-                                        newName: speakerAliasDraft
-                                    )
-                                    editingSpeakerId = nil
-                                }
-                            HStack {
-                                Button("Reset") {
-                                    viewModel.renameSpeaker(sessionID: session.id, speakerId: speakerId, newName: "")
-                                    editingSpeakerId = nil
-                                }
-                                Spacer()
-                                Button("Save") {
-                                    viewModel.renameSpeaker(
-                                        sessionID: session.id,
-                                        speakerId: speakerId,
-                                        newName: speakerAliasDraft
-                                    )
-                                    editingSpeakerId = nil
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
-                            .controlSize(.small)
-                        }
-                        .padding(12)
-                    }
-                }
-            }
-        }
+        try? (session.combinedNotesAndTranscript + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 
     private var emptyStateView: some View {
@@ -436,7 +520,7 @@ struct TranscriptStudioView: View {
                 .foregroundStyle(.secondary)
             Text("No Recordings Yet")
                 .font(.system(size: 16, weight: .semibold))
-            Text("Press \(viewModel.hotkeyPreset.displayString) anywhere to capture System Audio + Mic (no BlackHole required),\ndiarize locally with MOSS, and generate structured takeaways & reminders with Gemini CLI.")
+            Text("Press \(viewModel.hotkeyPreset.displayString) anywhere to capture System Audio + Mic (no BlackHole required),\ndiarize locally with MOSS, and generate structured takeaways & reminders with \(viewModel.notesCLIProvider.shortName) CLI.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -466,7 +550,255 @@ struct TranscriptStudioView: View {
     }
 }
 
-// MARK: - Gemini Notes Pane
+// MARK: - Single Compact Table Row
+
+private struct SessionTableRowView: View {
+    let session: RecordingSession
+    let isSelected: Bool
+    let isCompact: Bool
+    let isPlaying: Bool
+    let isSummarizing: Bool
+    let providerShortName: String
+    let onSelectRow: () -> Void
+    let onTogglePlay: () -> Void
+    let onTriggerAI: () -> Void
+    let onRegenerateAI: () -> Void
+    let onCopyFeedback: (String) -> Void
+    let onExportMarkdown: () -> Void
+    let onRevealFinder: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isHovered = false
+
+    private var speakerCountLabel: String {
+        let count = max(1, session.uniqueSpeakers.count)
+        return "\(count) spk"
+    }
+
+    private var sourceTint: Color {
+        switch session.captureMode {
+        case .systemAndMic:
+            return .blue
+        case .micOnly:
+            return .orange
+        case .systemOnly:
+            return .cyan
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: isCompact ? 6 : 10) {
+            // 1. Compact DD-MM-YY HH:MM
+            Text(session.compactDateTimeLabel)
+                .font(.system(size: isCompact ? 11 : 12, weight: isSelected ? .semibold : .regular, design: .monospaced))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .frame(width: isCompact ? 94 : 108, alignment: .leading)
+
+            // 2. [Source]
+            Text(session.captureMode.compactBracketLabel)
+                .font(.system(size: isCompact ? 10.5 : 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(isSelected ? .primary : sourceTint)
+                .lineLimit(1)
+                .frame(width: isCompact ? 56 : 68, alignment: .leading)
+
+            // 3. Duration
+            Text(TranscriptSegmentRecord.formatCompactTimestamp(session.durationSeconds))
+                .font(.system(size: isCompact ? 11 : 12, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(width: isCompact ? 40 : 48, alignment: .trailing)
+
+            // 4. Speakers + Preview (full-width mode)
+            if !isCompact {
+                Text(speakerCountLabel)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+
+                Text(session.plainText.isEmpty ? session.title : session.plainText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 8)
+            } else {
+                Spacer(minLength: 0)
+            }
+
+            // 5. Action Icons: Export/Copy, Play, AI
+            HStack(spacing: isCompact ? 2 : 5) {
+                exportMenuButton
+                playIconButton
+                aiIconButton
+            }
+            .frame(width: isCompact ? 68 : 78, alignment: .trailing)
+        }
+        .padding(.horizontal, isCompact ? 10 : 14)
+        .padding(.vertical, 8.5)
+        .background(rowBackground)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onSelectRow()
+        }
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .contextMenu {
+            rowContextMenuItems
+        }
+    }
+
+    private var rowBackground: Color {
+        if isSelected {
+            return Color.accentColor.opacity(0.18)
+        }
+        if isHovered {
+            return Color.primary.opacity(0.045)
+        }
+        return Color.clear
+    }
+
+    private var exportMenuButton: some View {
+        Menu {
+            rowContextMenuItems
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 11.5, weight: .medium))
+                .frame(width: 21, height: 22)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Copy / Export transcript or AI notes")
+    }
+
+    private var playIconButton: some View {
+        let hasAudio = (session.audioFileName != nil)
+        return Button {
+            onTogglePlay()
+        } label: {
+            Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isPlaying ? Color.red : (hasAudio ? Color.primary : Color.secondary.opacity(0.35)))
+                .frame(width: 21, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(isPlaying ? Color.red.opacity(0.14) : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasAudio)
+        .help(hasAudio ? (isPlaying ? "Stop playback" : "Play recording") : "No saved audio file")
+    }
+
+    private var aiIconButton: some View {
+        let hasNotes = (session.geminiNotes != nil)
+        return Button {
+            onTriggerAI()
+        } label: {
+            Group {
+                if isSummarizing {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11.5, weight: hasNotes ? .semibold : .regular))
+                        .foregroundStyle(hasNotes ? Color.teal : Color.secondary)
+                }
+            }
+            .frame(width: 21, height: 22)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(hasNotes ? Color.teal.opacity(0.14) : Color.clear)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isSummarizing || session.plainText.isEmpty)
+        .help(hasNotes ? "View AI Notes (\(providerShortName))" : "Summarize with \(providerShortName) CLI")
+    }
+
+    @ViewBuilder
+    private var rowContextMenuItems: some View {
+        Button("Copy Transcript Only (Plain Text)") {
+            AutoPasteService.copyToClipboard(session.plainText)
+            onCopyFeedback("Copied plain transcript")
+        }
+        Button("Copy Transcript with Speakers") {
+            AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: false))
+            onCopyFeedback("Copied speaker transcript")
+        }
+        Button("Copy Transcript with Timestamps") {
+            AutoPasteService.copyToClipboard(session.formattedTranscript(includeTimestamps: true))
+            onCopyFeedback("Copied timestamped transcript")
+        }
+        if let notes = session.geminiNotes, !notes.isEmpty {
+            Divider()
+            Button("Copy AI Notes Only (Markdown)") {
+                AutoPasteService.copyToClipboard(notes)
+                onCopyFeedback("Copied AI notes")
+            }
+            Button("Copy AI Notes + Transcript") {
+                AutoPasteService.copyToClipboard(session.combinedNotesAndTranscript)
+                onCopyFeedback("Copied notes + transcript")
+            }
+        }
+        Divider()
+        Button("Export Markdown File (.md)…") {
+            onExportMarkdown()
+        }
+        Button(session.geminiNotes == nil ? "Summarize with \(providerShortName) CLI" : "Regenerate AI Notes") {
+            onRegenerateAI()
+        }
+        if session.audioFileName != nil {
+            Button("Reveal Audio File in Finder") {
+                onRevealFinder()
+            }
+        }
+        Divider()
+        Button("Delete Recording", role: .destructive) {
+            onDelete()
+        }
+    }
+}
+
+// MARK: - Draggable Vertical Divider
+
+private struct DraggableSplitDivider: View {
+    let onDragDelta: (CGFloat) -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+
+            Rectangle()
+                .fill(isHovering ? Color.accentColor.opacity(0.25) : Color.clear)
+                .frame(width: 7)
+        }
+        .frame(width: 7)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovering = hovering
+            if hovering {
+                NSCursor.resizeLeftRight.push()
+            } else {
+                NSCursor.pop()
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 1)
+                .onChanged { value in
+                    onDragDelta(value.translation.width)
+                }
+        )
+    }
+}
+
+// MARK: - AI Notes Pane
 
 private struct GeminiNotesPaneView: View {
     let session: RecordingSession
@@ -476,27 +808,6 @@ private struct GeminiNotesPaneView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Label("Notes, Takeaways & Reminders (\(providerName))", systemImage: "sparkles")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                if let notes = session.geminiNotes, !notes.isEmpty {
-                    Button("Copy Markdown") {
-                        AutoPasteService.copyToClipboard(notes)
-                    }
-                    .controlSize(.mini)
-                    .buttonStyle(.bordered)
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .background(Color.primary.opacity(0.025))
-
-            Divider()
-
             if isSummarizing {
                 VStack(spacing: 10) {
                     ProgressView()
@@ -510,7 +821,8 @@ private struct GeminiNotesPaneView: View {
             } else if let notes = session.geminiNotes, !notes.isEmpty {
                 ScrollView {
                     StructuredMarkdownNotesView(markdown: notes)
-                        .padding(18)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
                 }
             } else {
                 VStack(spacing: 10) {
@@ -519,7 +831,7 @@ private struct GeminiNotesPaneView: View {
                         .foregroundStyle(.tertiary)
                     Text("No AI Notes Yet")
                         .font(.system(size: 13.5, weight: .semibold))
-                    Text("Tip: Rename speakers above (e.g. S01 → Mandar) first so \(providerName) attributes action items and takeaways by real name.")
+                    Text("Tip: Click any speaker name in the Transcript tab (e.g. S01 → Mandar) first so \(providerName) attributes action items by real name.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -607,39 +919,7 @@ private struct StructuredMarkdownNotesView: View {
     }
 }
 
-private struct SegmentRowView: View {
-    let segment: TranscriptSegmentRecord
-    let displayName: String
-    let speakerColor: Color
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(displayName)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(speakerColor)
-
-                Text(segment.timeRangeLabel)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-            }
-            .frame(width: 96, alignment: .trailing)
-
-            Rectangle()
-                .fill(speakerColor.opacity(0.45))
-                .frame(width: 2)
-
-            Text(segment.text)
-                .font(.system(size: 13.5))
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-// MARK: - Preferences Sheet (General + Gemini CLI Prompt Tab)
+// MARK: - Preferences Sheet
 
 struct PreferencesSheetView: View {
     @ObservedObject var viewModel: AppViewModel
