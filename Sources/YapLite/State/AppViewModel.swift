@@ -135,7 +135,7 @@ final class AppViewModel: ObservableObject {
         let defaults = UserDefaults.standard
         self.captureMode = CaptureSourceMode(rawValue: defaults.string(forKey: "yaplite.captureMode") ?? "") ?? .systemAndMic
         self.audioStoragePolicy = AudioStoragePolicy(rawValue: defaults.string(forKey: "yaplite.audioStoragePolicy") ?? "") ?? .compressedM4A
-        self.pasteBehavior = PasteBehavior(rawValue: defaults.string(forKey: "yaplite.pasteBehavior") ?? "") ?? .autoSmart
+        self.pasteBehavior = PasteBehavior(rawValue: defaults.string(forKey: "yaplite.pasteBehavior") ?? "") ?? .saveOnly
         self.hotkeyPreset = HotkeyPreset(rawValue: defaults.string(forKey: "yaplite.hotkeyPreset") ?? "") ?? .optionSpace
         self.mossPrecision = MossPrecisionChoice(rawValue: defaults.string(forKey: "yaplite.mossPrecision") ?? "") ?? .int5
         self.enableEchoCancellation = defaults.bool(forKey: "yaplite.enableAEC")
@@ -460,7 +460,7 @@ final class AppViewModel: ObservableObject {
                     mode: .systemOnly,
                     audioFileName: savedName,
                     customTitle: sourceURL.deletingPathExtension().lastPathComponent,
-                    pasteMode: .copyOnly,
+                    pasteMode: self.pasteBehavior,
                     precision: chosen
                 )
             } catch {
@@ -513,21 +513,14 @@ final class AppViewModel: ObservableObject {
         statusHeadline = "Done (\(speakerCount) speaker\(speakerCount == 1 ? "" : "s"))"
         statusDetail = "Processed in \(String(format: "%.1fs", session.processingSeconds)) (\(speedString))"
 
-        let outputText = session.smartPasteText(for: pasteMode)
+        let outputText = session.clipboardSummaryText
         if !outputText.isEmpty {
             switch pasteMode {
             case .saveOnly:
                 showTransientToast("Saved to Transcript Studio")
             case .copyOnly:
                 AutoPasteService.copyToClipboard(outputText)
-                showTransientToast("Copied transcript to clipboard")
-            case .autoSmart, .plainText, .speakerLabeled:
-                let didPaste = AutoPasteService.copyAndPasteAtCursor(outputText, allowSimulatedPaste: true)
-                if didPaste {
-                    showTransientToast("Pasted at cursor (\(speakerCount) speaker\(speakerCount == 1 ? "" : "s"))")
-                } else {
-                    showTransientToast("Copied to clipboard (grant Accessibility for auto-paste)")
-                }
+                showTransientToast("Saved & copied to clipboard")
             }
         } else {
             showTransientToast("No speech detected in recording")

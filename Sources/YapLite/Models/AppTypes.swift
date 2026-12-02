@@ -81,26 +81,17 @@ enum AudioStoragePolicy: String, CaseIterable, Codable, Identifiable {
 }
 
 enum PasteBehavior: String, CaseIterable, Codable, Identifiable {
-    case autoSmart = "auto_smart"
-    case plainText = "plain_text"
-    case speakerLabeled = "speaker_labeled"
-    case copyOnly = "copy_only"
     case saveOnly = "save_only"
+    case copyOnly = "copy_only"
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .autoSmart:
-            return "Smart Auto-Paste (Plain for 1 speaker, Labeled for 2+)"
-        case .plainText:
-            return "Auto-Paste Plain Text at Cursor"
-        case .speakerLabeled:
-            return "Auto-Paste with Speaker Labels"
-        case .copyOnly:
-            return "Copy to Clipboard Only"
         case .saveOnly:
-            return "Save to History Window Only"
+            return "Save to Transcript Studio"
+        case .copyOnly:
+            return "Save & Copy Transcript to Clipboard"
         }
     }
 }
@@ -308,21 +299,9 @@ struct RecordingSession: Codable, Identifiable, Equatable {
         return parts.joined(separator: "\n\n")
     }
 
-    func smartPasteText(for behavior: PasteBehavior) -> String {
-        switch behavior {
-        case .plainText:
-            return plainText
-        case .speakerLabeled:
-            return formattedTranscript(includeTimestamps: false)
-        case .autoSmart:
-            if uniqueSpeakers.count <= 1 {
-                return plainText
-            }
-            return formattedTranscript(includeTimestamps: false)
-        case .copyOnly, .saveOnly:
-            return uniqueSpeakers.count <= 1
-                ? plainText
-                : formattedTranscript(includeTimestamps: false)
-        }
+    var clipboardSummaryText: String {
+        uniqueSpeakers.count <= 1
+            ? plainText
+            : formattedTranscript(includeTimestamps: false)
     }
 }

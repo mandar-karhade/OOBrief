@@ -1,13 +1,12 @@
 # YapLite
 
-A lightweight (~4K LOC), 100% local, zero-account, zero-subscription, zero-telemetry macOS menu-bar dictation & meeting diarization app built natively for Apple Silicon:
+A lightweight (~4K LOC), 100% local, zero-account, zero-subscription, zero-telemetry macOS menu-bar audio recorder & meeting diarizer built natively for Apple Silicon:
 
 1. **Native macOS System Audio + Mic Capture** — Uses macOS Core Audio Process Taps (`AudioHardwareCreateProcessTap`) + `AVAudioEngine` directly. **No BlackHole or virtual loopback drivers needed.**
 2. **Single-Pass Unified ASR + Speaker Diarization** — Powered by **`MOSS-Transcribe-Diarize 0.9B`** running natively on Apple Silicon GPU via **MLX Swift** (`int5` ~1.0 GB or `int8` ~1.4 GB). Outputs text, timestamps, and speaker tags (`S01`, `S02`, …) in one forward pass.
-3. **Wispr-Style Workflow** — Press `⌥ Space` (customizable) from any app:
-   - **Hold & release** (`≥ 0.45s`) for push-to-talk
-   - **Quick tap** to latch recording for longer meetings/calls, then tap again to finish
-   - Smart auto-pastes plain text at your cursor when 1 speaker is detected, or speaker-labeled lines when 2+ speakers are detected.
+3. **Global Shortcut (`⌥ Space`)** — Trigger recording from anywhere on macOS:
+   - **Hold & release** (`≥ 0.45s`) for quick voice notes
+   - **Quick tap** to latch recording for longer meetings/calls, then tap again to finish and save straight into **Transcript Studio**.
 4. **Antigravity CLI (`agy`) Notes, Takeaways & Reminders** — 1-click (or automatic for recordings ≥ 30s) invokes your signed-in **`agy`** CLI (`~/.local/bin/agy --output-format text --disable-slash-commands --print=...`) to generate a structured **TL;DR**, **Key Takeaways**, **Topic Notes with `[mm:ss]` anchors**, **Decisions**, **`- [ ]` Action Items**, and **Reminders / Open Loops** side-by-side in **Transcript Studio** (also supports switching to local `ollama` or `gemini` in Preferences).
 
 ## Build & Run
@@ -29,7 +28,6 @@ open dist/YapLite.app
 
 - **Microphone:** Prompted automatically when recording with *System Audio + Mic* or *Mic Only*.
 - **System Audio Recording:** Prompted automatically when tapping system audio (`NSAudioCaptureUsageDescription`). If system audio delivers silence, enable **YapLite** under *System Settings → Privacy & Security → Screen & System Audio Recording*.
-- **Accessibility *(Optional)*:** Needed only if you want YapLite to simulate `⌘V` at your cursor automatically; otherwise transcripts are still copied straight to your clipboard and saved in **Transcript Studio**.
 
 ## Storage, Privacy & 10+ Hour Recording Support
 

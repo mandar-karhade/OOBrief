@@ -1173,24 +1173,6 @@ struct PreferencesSheetView: View {
                 Toggle("Acoustic echo cancellation (for laptop speakers)", isOn: $viewModel.enableEchoCancellation)
             }
             .formStyle(.grouped)
-
-            HStack {
-                let trusted = AutoPasteService.isAccessibilityTrusted
-                Circle()
-                    .fill(trusted ? YapTheme.positive : YapTheme.ember)
-                    .frame(width: 7, height: 7)
-                Text(trusted ? "Accessibility granted for cursor auto-paste" : "Grant Accessibility to enable automatic Cmd+V paste at cursor")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if !trusted {
-                    Button("Grant access") {
-                        AutoPasteService.promptForAccessibilityPermission()
-                    }
-                    .controlSize(.small)
-                }
-            }
-            .padding(.horizontal, 8)
         }
         .padding(.top, 8)
     }
