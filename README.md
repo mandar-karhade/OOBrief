@@ -17,12 +17,17 @@ Requires macOS 15+ on Apple Silicon and Xcode (with Metal toolchain: `xcodebuild
 git clone https://github.com/mandar-karhade/YapLite.git
 cd YapLite
 
-# Build release YapLite.app bundle (includes compiled mlx.metallib)
-make app
+# Build release YapLite.app bundle + distributable DMG
+make dmg
 
 # Launch YapLite in the macOS menu bar
 open dist/YapLite.app
 ```
+
+## License & Pricing Model
+
+- **100% Open Source & Free Forever Core:** Local system + mic recording, Apple Silicon `MOSS` speaker diarization, 10+ hour file import, and **Transcript Studio** are completely free forever with zero limits.
+- **Included Free Trial + One-Time Lifetime License:** Pre-built releases include **20 free AI CLI & custom-prompt runs** out of the box, and unlock unlimited runs forever with a single offline-verified Ed25519 serial key (`YAP1-…` or 1-click `yaplite://activate?key=…` magic link—zero phone-home servers). See [docs/LICENSING.md](docs/LICENSING.md) for key generation & webhook details.
 
 ## macOS Permissions (First Run)
 

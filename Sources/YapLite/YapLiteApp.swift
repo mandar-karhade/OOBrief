@@ -1,8 +1,21 @@
 import AppKit
 import SwiftUI
 
+extension Notification.Name {
+    static let yapLiteOpenURL = Notification.Name("io.github.mandar-karhade.yaplite.openURL")
+}
+
+final class YapAppDelegate: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            NotificationCenter.default.post(name: .yapLiteOpenURL, object: url)
+        }
+    }
+}
+
 @main
 struct YapLiteApp: App {
+    @NSApplicationDelegateAdaptor(YapAppDelegate.self) private var appDelegate
     @StateObject private var viewModel = AppViewModel()
 
     init() {
@@ -28,6 +41,9 @@ struct YapLiteApp: App {
 
         Window("YapLite", id: "studio") {
             TranscriptStudioView(viewModel: viewModel)
+                .onOpenURL { url in
+                    viewModel.handleIncomingURL(url)
+                }
         }
         .defaultSize(width: 1060, height: 640)
     }

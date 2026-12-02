@@ -8,8 +8,23 @@
     <string>YapLite</string>
     <key>CFBundleExecutable</key>
     <string>YapLite</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.mandar-karhade.yaplite</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleURLName</key>
+            <string>io.github.mandar-karhade.yaplite</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>yaplite</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>

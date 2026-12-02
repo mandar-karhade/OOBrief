@@ -1,7 +1,13 @@
-.PHONY: app debug-app run relaunch clean
+.PHONY: app dmg icon debug-app run relaunch clean
 
 app:
 	bash ./scripts/package_app.sh release
+
+dmg: app
+	bash ./scripts/package_dmg.sh
+
+icon:
+	swift -module-cache-path /tmp/swift-module-cache ./scripts/generate_icon.swift .
 
 debug-app:
 	bash ./scripts/package_app.sh debug

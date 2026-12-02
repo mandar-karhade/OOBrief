@@ -4,3 +4,5 @@ dist/
 *.xcodeproj
 *.xcworkspace
 .DS_Store
+*.secret
+.yaplite-signing-key.secret

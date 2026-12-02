@@ -90,6 +90,8 @@ final class AppViewModel: ObservableObject {
     @Published var errorMessage: String? = nil
     @Published var permissionBanner: String? = nil
     @Published private(set) var toastMessage: String? = nil
+    @Published private(set) var verifiedLicense: VerifiedLicenseInfo? = nil
+    @Published private(set) var aiRunsUsed: Int = 0
 
     // MARK: - Sessions & Playback
 
@@ -193,11 +195,89 @@ final class AppViewModel: ObservableObject {
             self.selectedPreferencesPromptID = fallbackID
         }
 
+        self.verifiedLicense = LicenseManager.loadStoredLicense()
+        self.aiRunsUsed = LicenseManager.aiRunsUsed
+
         migrateLegacyAppSupportIfNeeded()
         loadHistory()
         refreshModelCacheState()
         bindGlobalHotkey()
+        bindIncomingURLObserver()
         warmUpModelSilently()
+    }
+
+    // MARK: - License & Magic Link Activation (`yaplite://activate?key=YAP1-...`)
+
+    var isProLicensed: Bool {
+        verifiedLicense != nil
+    }
+
+    var freeAIRunsRemaining: Int {
+        max(0, LicenseManager.freeAIRunsIncluded - aiRunsUsed)
+    }
+
+    var canRunAIFeatures: Bool {
+        isProLicensed || freeAIRunsRemaining > 0
+    }
+
+    private func bindIncomingURLObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .yapLiteOpenURL,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let url = note.object as? URL else { return }
+            Task { @MainActor in
+                self?.handleIncomingURL(url)
+            }
+        }
+    }
+
+    func handleIncomingURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "yaplite" else { return }
+        let host = url.host?.lowercased() ?? ""
+        if host == "activate" || url.absoluteString.contains("key=") {
+            do {
+                let info = try LicenseManager.activate(input: url.absoluteString)
+                self.verifiedLicense = info
+                self.errorMessage = nil
+                self.showTransientToast("License activated (\(info.subject))")
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.showTransientToast("Invalid license link")
+            }
+        }
+    }
+
+    @discardableResult
+    func activateLicense(input: String) throws -> VerifiedLicenseInfo {
+        let info = try LicenseManager.activate(input: input)
+        self.verifiedLicense = info
+        self.errorMessage = nil
+        self.showTransientToast("Lifetime license activated")
+        return info
+    }
+
+    func deactivateLicense() {
+        LicenseManager.deactivate()
+        self.verifiedLicense = nil
+        self.showTransientToast("License removed from this Mac")
+    }
+
+    private func consumeAIRunOrReportLimit() -> Bool {
+        if isProLicensed { return true }
+        guard freeAIRunsRemaining > 0 else {
+            preferencesSelectedTab = 2
+            errorMessage = "Free AI trial runs used (\(LicenseManager.freeAIRunsIncluded)/\(LicenseManager.freeAIRunsIncluded)). Enter a one-time license key in Preferences → License to unlock unlimited CLI notes & custom prompts."
+            return false
+        }
+        return true
+    }
+
+    private func markAIRunCompleted() {
+        guard !isProLicensed else { return }
+        LicenseManager.recordAIRunUsed()
+        aiRunsUsed = LicenseManager.aiRunsUsed
     }
 
     // MARK: - Global Hotkey (Tap to Latch OR Hold to Push-to-Talk)
@@ -667,6 +747,7 @@ final class AppViewModel: ObservableObject {
         let trimmed = exampleOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isSynthesizingPrompt else { return }
         guard let template = promptTemplates.first(where: { $0.id == targetPromptID }) else { return }
+        guard consumeAIRunOrReportLimit() else { return }
 
         errorMessage = nil
         isSynthesizingPrompt = true
@@ -684,6 +765,7 @@ final class AppViewModel: ObservableObject {
                     modelOverride: modelSnapshot
                 )
                 self.isSynthesizingPrompt = false
+                self.markAIRunCompleted()
                 if let idx = self.promptTemplates.firstIndex(where: { $0.id == targetPromptID }) {
                     self.promptTemplates[idx].prompt = synthesized
                 }
@@ -700,6 +782,7 @@ final class AppViewModel: ObservableObject {
         guard !summarizingSessionIDs.contains(sessionID),
               let session = sessions.first(where: { $0.id == sessionID })
         else { return }
+        guard consumeAIRunOrReportLimit() else { return }
 
         let chosenTemplate: PromptTemplate
         if let promptID, let found = promptTemplates.first(where: { $0.id == promptID }) {
@@ -730,6 +813,7 @@ final class AppViewModel: ObservableObject {
                     modelOverride: modelSnapshot
                 )
                 self.summarizingSessionIDs.remove(sessionID)
+                self.markAIRunCompleted()
                 if let idx = self.sessions.firstIndex(where: { $0.id == sessionID }) {
                     var outputs = self.sessions[idx].promptOutputs ?? [:]
                     outputs[templateIDSnapshot] = notes

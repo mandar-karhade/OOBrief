@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_DIR="$ROOT/dist/YapLite.app"
+
+if [[ ! -d "$APP_DIR" ]]; then
+  bash "$ROOT/scripts/package_app.sh" release
+fi
+
+VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_DIR/Contents/Info.plist")"
+DMG_NAME="YapLite-${VERSION}-arm64.dmg"
+DMG_PATH="$ROOT/dist/$DMG_NAME"
+STAGE_DIR="$(mktemp -d /tmp/yaplite-dmg.XXXXXX)"
+
+cleanup() {
+  rm -rf "$STAGE_DIR"
+}
+trap cleanup EXIT
+
+echo "==> Staging YapLite.app + Applications shortcut..."
+cp -R "$APP_DIR" "$STAGE_DIR/YapLite.app"
+ln -s /Applications "$STAGE_DIR/Applications"
+
+rm -f "$DMG_PATH"
+
+echo "==> Creating compressed disk image: $DMG_PATH..."
+hdiutil create \
+  -volname "YapLite" \
+  -srcfolder "$STAGE_DIR" \
+  -ov \
+  -format UDZO \
+  "$DMG_PATH" >/dev/null
+
+SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
+echo "$SHA256  $DMG_NAME" > "$DMG_PATH.sha256"
+
+echo "==> Built release DMG: $DMG_PATH"
+echo "==> SHA-256: $SHA256"

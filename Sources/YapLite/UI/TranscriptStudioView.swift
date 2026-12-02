@@ -1231,6 +1231,8 @@ struct PreferencesSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var exampleSampleText: String = ""
     @State private var showExampleBuilder: Bool = false
+    @State private var serialInputDraft: String = ""
+    @State private var licenseStatusFeedback: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1249,6 +1251,12 @@ struct PreferencesSheetView: View {
                         Label("Prompts & CLI", systemImage: "doc.text")
                     }
                     .tag(1)
+
+                licenseSettingsTab
+                    .tabItem {
+                        Label("License", systemImage: "key")
+                    }
+                    .tag(2)
             }
 
             if let err = viewModel.errorMessage {
@@ -1569,5 +1577,100 @@ struct PreferencesSheetView: View {
             }
         }
         .padding(10)
+    }
+
+    private var licenseSettingsTab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(viewModel.isProLicensed ? YapTheme.positive : YapTheme.ember)
+                        .frame(width: 8, height: 8)
+
+                    if let info = viewModel.verifiedLicense {
+                        Text("Lifetime License Active")
+                            .font(.system(size: 14, weight: .medium))
+                        Spacer()
+                        Text(info.subject)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Free Edition  ·  \(viewModel.freeAIRunsRemaining) of \(LicenseManager.freeAIRunsIncluded) free AI CLI runs left")
+                            .font(.system(size: 13.5, weight: .medium))
+                        Spacer()
+                    }
+                }
+
+                Text("Local system/mic recording, Apple Silicon MOSS speaker diarization, and Transcript Studio are 100% free forever. A one-time license unlocks unlimited CLI subscription notes and custom prompt generation.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+            )
+
+            if viewModel.verifiedLicense != nil {
+                HStack {
+                    Text("Verified offline via Ed25519 signature (zero network phone-home).")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Remove license from this Mac", role: .destructive) {
+                        viewModel.deactivateLicense()
+                        licenseStatusFeedback = nil
+                    }
+                    .controlSize(.small)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Enter serial key or paste magic link")
+                        .font(.system(size: 12, weight: .medium))
+
+                    HStack(spacing: 8) {
+                        TextField("YAP1-… or yaplite://activate?key=…", text: $serialInputDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, design: .monospaced))
+
+                        Button("Activate") {
+                            do {
+                                let info = try viewModel.activateLicense(input: serialInputDraft)
+                                serialInputDraft = ""
+                                licenseStatusFeedback = "Activated for \(info.subject)"
+                            } catch {
+                                licenseStatusFeedback = error.localizedDescription
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(serialInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if let feedback = licenseStatusFeedback {
+                        Text(feedback)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(viewModel.isProLicensed ? YapTheme.positive : YapTheme.danger)
+                    }
+
+                    HStack {
+                        Button("Get one-time license…") {
+                            NSWorkspace.shared.open(LicenseManager.purchasePortalURL)
+                        }
+                        .controlSize(.small)
+
+                        Spacer()
+
+                        Text("Instant activation via yaplite://activate link")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 4)
+                }
+            }
+
+            Spacer()
+        }
+        .padding(12)
     }
 }

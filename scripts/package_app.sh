@@ -38,6 +38,9 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RES_DIR"
 
 cp "$ROOT/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then
+  cp "$ROOT/Resources/AppIcon.icns" "$RES_DIR/AppIcon.icns"
+fi
 cp "$BIN_DIR/YapLite" "$MACOS_DIR/YapLite"
 chmod +x "$MACOS_DIR/YapLite"
 
