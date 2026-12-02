@@ -92,10 +92,12 @@ enum GeminiCLIService {
         var candidates = [
             "\(home)/.local/bin/\(binName)",
             "\(home)/.antigravity/bin/\(binName)",
+            "\(home)/.claude/local/\(binName)",
             "/opt/homebrew/bin/\(binName)",
             "/usr/local/bin/\(binName)",
             "\(home)/.npm-global/bin/\(binName)",
-            "\(home)/.volta/bin/\(binName)"
+            "\(home)/.volta/bin/\(binName)",
+            "\(home)/.cargo/bin/\(binName)"
         ]
 
         let nvmDir = "\(home)/.nvm/versions/node"
@@ -229,6 +231,10 @@ enum GeminiCLIService {
             switch provider {
             case .antigravity:
                 hint = "Install standalone Antigravity CLI via `\(agyInstallCommand)` and run `agy` once in terminal to sign in."
+            case .claude:
+                hint = "Install Claude Code (`brew install --cask claude-code` or `npm i -g @anthropic-ai/claude-code`) and run `claude` once to sign in."
+            case .codex:
+                hint = "Install OpenAI Codex CLI (`brew install codex` or `npm i -g @openai/codex`) and run `codex` once to sign in."
             case .gemini:
                 hint = "Install `gemini` CLI in `/opt/homebrew/bin` or `~/.local/bin`."
             case .ollama:
@@ -253,6 +259,7 @@ enum GeminiCLIService {
             process.currentDirectoryURL = tempRunDir
 
             var stdinPayload: String? = nil
+            let codexOutputFile = tempRunDir.appendingPathComponent("codex-last-message.txt")
 
             switch provider {
             case .antigravity:
@@ -271,6 +278,36 @@ enum GeminiCLIService {
                     args.append("--print=\(filePrompt)")
                 }
                 process.arguments = args
+
+            case .claude:
+                var args = [
+                    "-p", instruction,
+                    "--output-format", "text",
+                    "--tools", "",
+                    "--disable-slash-commands",
+                    "--no-session-persistence"
+                ]
+                if !trimmedModel.isEmpty {
+                    args.append(contentsOf: ["--model", trimmedModel])
+                }
+                process.arguments = args
+                stdinPayload = payload
+
+            case .codex:
+                var args = [
+                    "exec",
+                    "--skip-git-repo-check",
+                    "--ephemeral",
+                    "-s", "read-only",
+                    "--color", "never",
+                    "-o", codexOutputFile.path
+                ]
+                if !trimmedModel.isEmpty {
+                    args.append(contentsOf: ["-m", trimmedModel])
+                }
+                args.append(instruction)
+                process.arguments = args
+                stdinPayload = payload
 
             case .gemini:
                 var args = ["--skip-trust", "-o", "text", "-p", instruction]
@@ -343,6 +380,13 @@ enum GeminiCLIService {
                     exitCode: process.terminationStatus,
                     stderr: stderrText.isEmpty ? stdoutText : stderrText
                 )
+            }
+
+            if provider == .codex,
+               let fileText = try? String(contentsOf: codexOutputFile, encoding: .utf8)
+                   .trimmingCharacters(in: .whitespacesAndNewlines),
+               !fileText.isEmpty {
+                return fileText
             }
 
             guard !stdoutText.isEmpty else {

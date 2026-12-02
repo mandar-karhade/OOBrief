@@ -152,7 +152,14 @@ final class AppViewModel: ObservableObject {
         } else {
             self.showFloatingHUD = defaults.bool(forKey: "yaplite.showFloatingHUD")
         }
-        self.notesCLIProvider = NotesCLIProvider(rawValue: defaults.string(forKey: "yaplite.notesCLIProvider") ?? "") ?? .antigravity
+        if let savedCLI = defaults.string(forKey: "yaplite.notesCLIProvider"),
+           let parsedCLI = NotesCLIProvider(rawValue: savedCLI) {
+            self.notesCLIProvider = parsedCLI
+        } else {
+            self.notesCLIProvider = NotesCLIProvider.allCases.first {
+                GeminiCLIService.resolveBinary(for: $0) != nil
+            } ?? .antigravity
+        }
         self.autoGenerateGeminiNotes = defaults.bool(forKey: "yaplite.autoGeminiNotes")
         self.geminiModelOverride = defaults.string(forKey: "yaplite.geminiModel") ?? ""
 

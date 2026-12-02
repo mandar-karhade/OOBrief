@@ -144,6 +144,8 @@ enum HotkeyPreset: String, CaseIterable, Codable, Identifiable {
 
 enum NotesCLIProvider: String, CaseIterable, Codable, Identifiable {
     case antigravity = "agy"
+    case claude = "claude"
+    case codex = "codex"
     case gemini = "gemini"
     case ollama = "ollama"
 
@@ -152,7 +154,11 @@ enum NotesCLIProvider: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .antigravity:
-            return "Antigravity CLI (agy — Recommended)"
+            return "Antigravity CLI (agy)"
+        case .claude:
+            return "Claude Code CLI (claude)"
+        case .codex:
+            return "OpenAI Codex CLI (codex)"
         case .gemini:
             return "Gemini CLI (gemini)"
         case .ollama:
@@ -164,6 +170,10 @@ enum NotesCLIProvider: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .antigravity:
             return "Antigravity"
+        case .claude:
+            return "Claude"
+        case .codex:
+            return "Codex"
         case .gemini:
             return "Gemini"
         case .ollama:

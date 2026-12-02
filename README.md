@@ -7,7 +7,7 @@ A lightweight (~4K LOC), 100% local, zero-account, zero-subscription, zero-telem
 3. **Global Shortcut (`⌥ Space`)** — Trigger recording from anywhere on macOS:
    - **Hold & release** (`≥ 0.45s`) for quick voice notes
    - **Quick tap** to latch recording for longer meetings/calls, then tap again to finish and save straight into **Transcript Studio**.
-4. **Custom Prompt Templates ("Show, Don't Prompt")** — Switch between built-in output formats (*Meeting Notes*, *Clean Prose*, *Follow-Up Email*, *Technical Spec*) per recording without losing previous outputs, or paste an example of any "good output" you love and let YapLite reverse-engineer a reusable, editable prompt template via your signed-in **`agy`**, **`gemini`**, or offline **`ollama`** CLI.
+4. **Custom Prompt Templates ("Show, Don't Prompt") + Universal CLI Engine** — Switch between built-in output formats (*Meeting Notes*, *Clean Prose*, *Follow-Up Email*, *Technical Spec*) per recording without losing previous outputs, or paste an example of any "good output" you love and let YapLite reverse-engineer a reusable, editable prompt template via the AI CLI you already have signed in: **Claude Code (`claude`)**, **OpenAI Codex (`codex`)**, **Gemini (`gemini`)**, **Antigravity (`agy`)**, or 100% offline **Ollama (`ollama`)**.
 
 ## Build & Run
 
