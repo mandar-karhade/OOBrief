@@ -51,7 +51,16 @@ fi
 # Copy any SwiftPM resource bundles (trailing slash traverses .build/release symlink)
 find "$BIN_DIR/" -maxdepth 1 -name "*.bundle" -exec cp -R {} "$RES_DIR/" \;
 
-echo "==> Ad-hoc signing YapLite.app..."
-codesign --force --deep --sign - "$APP_DIR"
+SIGN_IDENTITY="${DEVELOPER_ID:-"-"}"
+ENTITLEMENTS="$ROOT/Resources/YapLite.entitlements"
+
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+  echo "==> Ad-hoc signing YapLite.app..."
+  codesign --force --deep --entitlements "$ENTITLEMENTS" --sign - "$APP_DIR"
+else
+  echo "==> Signing YapLite.app with Developer ID ($SIGN_IDENTITY) + Hardened Runtime..."
+  find "$RES_DIR" -name "*.bundle" -exec codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" {} \;
+  codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP_DIR"
+fi
 
 echo "==> Built successfully: $APP_DIR"

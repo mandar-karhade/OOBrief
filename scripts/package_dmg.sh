@@ -32,6 +32,18 @@ hdiutil create \
   -format UDZO \
   "$DMG_PATH" >/dev/null
 
+if [[ -n "${DEVELOPER_ID:-}" ]]; then
+  echo "==> Signing DMG with $DEVELOPER_ID..."
+  codesign --force --timestamp --sign "$DEVELOPER_ID" "$DMG_PATH"
+fi
+
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+  echo "==> Submitting $DMG_NAME to Apple Notary Service (profile: $NOTARY_PROFILE)..."
+  xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
+  echo "==> Stapling notarization ticket to $DMG_NAME..."
+  xcrun stapler staple "$DMG_PATH"
+fi
+
 SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
 echo "$SHA256  $DMG_NAME" > "$DMG_PATH.sha256"
 
