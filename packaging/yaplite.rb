@@ -1,6 +1,6 @@
 cask "yaplite" do
   version "0.1.0"
-  sha256 :no_check # Replace with SHA-256 from dist/YapLite-0.1.0-arm64.dmg.sha256 on release
+  sha256 "4b18b7d2eec9688d25e40e8817e01eefdee25e285aee9195743e6c8e9fe4f911"
 
   url "https://github.com/mandar-karhade/YapLite/releases/download/v#{version}/YapLite-#{version}-arm64.dmg"
   name "YapLite"
