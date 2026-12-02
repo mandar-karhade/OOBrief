@@ -7,7 +7,7 @@ A lightweight (~4K LOC), 100% local, zero-account, zero-subscription, zero-telem
 3. **Global Shortcut (`⌥ Space`)** — Trigger recording from anywhere on macOS:
    - **Hold & release** (`≥ 0.45s`) for quick voice notes
    - **Quick tap** to latch recording for longer meetings/calls, then tap again to finish and save straight into **Transcript Studio**.
-4. **Antigravity CLI (`agy`) Notes, Takeaways & Reminders** — 1-click (or automatic for recordings ≥ 30s) invokes your signed-in **`agy`** CLI (`~/.local/bin/agy --output-format text --disable-slash-commands --print=...`) to generate a structured **TL;DR**, **Key Takeaways**, **Topic Notes with `[mm:ss]` anchors**, **Decisions**, **`- [ ]` Action Items**, and **Reminders / Open Loops** side-by-side in **Transcript Studio** (also supports switching to local `ollama` or `gemini` in Preferences).
+4. **Custom Prompt Templates ("Show, Don't Prompt")** — Switch between built-in output formats (*Meeting Notes*, *Clean Prose*, *Follow-Up Email*, *Technical Spec*) per recording without losing previous outputs, or paste an example of any "good output" you love and let YapLite reverse-engineer a reusable, editable prompt template via your signed-in **`agy`**, **`gemini`**, or offline **`ollama`** CLI.
 
 ## Build & Run
 

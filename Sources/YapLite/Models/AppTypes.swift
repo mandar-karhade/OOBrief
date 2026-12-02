@@ -24,7 +24,7 @@ enum CaptureSourceMode: String, CaseIterable, Codable, Identifiable {
         case .systemAndMic:
             return "Meetings & calls (no BlackHole needed)"
         case .micOnly:
-            return "Fast voice dictation at cursor"
+            return "Solo voice memos & brain dumps"
         case .systemOnly:
             return "Videos, podcasts & desktop playback"
         }
@@ -188,6 +188,90 @@ enum MossPrecisionChoice: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+struct PromptTemplate: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var prompt: String
+    var isBuiltIn: Bool
+
+    static let meetingNotesID = "builtin-meeting-notes"
+    static let cleanProseID = "builtin-clean-prose"
+    static let followUpEmailID = "builtin-followup-email"
+    static let technicalSpecID = "builtin-technical-spec"
+
+    static var builtInTemplates: [PromptTemplate] {
+        [
+            PromptTemplate(
+                id: meetingNotesID,
+                name: "Meeting Notes",
+                prompt: GeminiCLIService.defaultPrompt,
+                isBuiltIn: true
+            ),
+            PromptTemplate(
+                id: cleanProseID,
+                name: "Clean Prose",
+                prompt: """
+                Rewrite the provided speech-to-text transcript into clean, cohesive, ready-to-use Markdown prose.
+
+                Rules:
+                - Strip verbal fillers ("um", "uh", "like", "you know"), false starts, and accidental repetitions.
+                - Silently fix obvious speech-to-text phonetic mistakes using surrounding context.
+                - Preserve the speaker's exact meaning, voice, tone, and technical terminology—never add generic AI clichés or invent facts.
+                - Break long monologues into logical paragraphs (and clean subheadings or bullets only where structure genuinely helps).
+                - Output ONLY the rewritten text without introductory commentary.
+                """,
+                isBuiltIn: true
+            ),
+            PromptTemplate(
+                id: followUpEmailID,
+                name: "Follow-Up Email",
+                prompt: """
+                Draft a concise, sharp follow-up recap email based strictly on the provided transcript.
+
+                Rules:
+                - Start with a `Subject:` line that states the concrete topic and outcome.
+                - Keep the opening brief and human—zero stiff corporate filler ("I hope this email finds you well").
+                - Summarize key decisions agreed upon and list clear `- [ ]` next steps with `@Owner` and stated timelines.
+                - Never invent commitments, dates, or attendees not grounded in the transcript.
+                - Output ONLY the ready-to-send email in Markdown.
+                """,
+                isBuiltIn: true
+            ),
+            PromptTemplate(
+                id: technicalSpecID,
+                name: "Technical Spec & Tasks",
+                prompt: """
+                Convert this technical discussion or engineering brain dump into a crisp engineering spec and task list.
+
+                Rules:
+                - Ground every detail strictly in the transcript; repair phonetic transcription errors for code/system terms.
+                - Include `[mm:ss]` timestamp anchors next to key architectural decisions.
+                - Omit any section that has no relevant content in the recording.
+
+                Output Format (Markdown):
+
+                ## Context & Problem
+                 Concise summary of the system, bug, or feature discussed.
+
+                ## Architecture & Design Decisions
+                - Concrete technical choices, trade-offs, and constraints locked in.
+
+                ## Edge Cases & Open Questions
+                - Risks, unknowns, or corner cases flagged during the discussion.
+
+                ## Engineering Tasks
+                - [ ] **<Concrete implementation or investigation task>** — Owner: `@<Speaker or Me>`
+                """,
+                isBuiltIn: true
+            )
+        ]
+    }
+
+    static func factoryPrompt(for id: String) -> String? {
+        builtInTemplates.first(where: { $0.id == id })?.prompt
+    }
+}
+
 struct TranscriptSegmentRecord: Codable, Identifiable, Equatable {
     var id: UUID = UUID()
     var startTime: Double
@@ -242,6 +326,30 @@ struct RecordingSession: Codable, Identifiable, Equatable {
     var modelVariant: String
     var geminiNotes: String? = nil
     var geminiGeneratedAt: Date? = nil
+    var promptOutputs: [String: String]? = nil
+    var activePromptID: String? = nil
+
+    func output(for promptID: String, defaultPromptID: String) -> String? {
+        if let outputs = promptOutputs, let saved = outputs[promptID], !saved.isEmpty {
+            return saved
+        }
+        // Legacy single-output fallback for sessions created before multi-prompt support
+        if (promptOutputs == nil || promptOutputs?.isEmpty == true),
+           let legacy = geminiNotes, !legacy.isEmpty {
+            if activePromptID == promptID || (activePromptID == nil && promptID == defaultPromptID) {
+                return legacy
+            }
+        }
+        return nil
+    }
+
+    var hasAnyAIOutput: Bool {
+        if let notes = geminiNotes, !notes.isEmpty { return true }
+        if let outputs = promptOutputs {
+            return outputs.values.contains { !$0.isEmpty }
+        }
+        return false
+    }
 
     var uniqueSpeakers: [String] {
         var seen = Set<String>()

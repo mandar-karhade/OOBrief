@@ -58,8 +58,12 @@ final class AppViewModel: ObservableObject {
         didSet { UserDefaults.standard.set(geminiModelOverride, forKey: "yaplite.geminiModel") }
     }
 
-    @Published var geminiPrompt: String {
-        didSet { UserDefaults.standard.set(geminiPrompt, forKey: "yaplite.geminiPrompt") }
+    @Published var promptTemplates: [PromptTemplate] {
+        didSet { savePromptTemplates() }
+    }
+
+    @Published var defaultPromptID: String {
+        didSet { UserDefaults.standard.set(defaultPromptID, forKey: "yaplite.defaultPromptID") }
     }
 
     // MARK: - Live Runtime State
@@ -67,6 +71,10 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var isRecording = false
     @Published private(set) var isBusy = false
     @Published private(set) var summarizingSessionIDs: Set<UUID> = []
+    @Published private(set) var isSynthesizingPrompt = false
+    @Published var preferencesSelectedTab: Int = 0
+    @Published var selectedPreferencesPromptID: String = PromptTemplate.meetingNotesID
+    @Published var expandExampleBuilderInPreferences: Bool = false
     @Published private(set) var recordingElapsed: Double = 0
     @Published private(set) var micLevel: Float = 0
     @Published private(set) var systemLevel: Float = 0
@@ -147,7 +155,36 @@ final class AppViewModel: ObservableObject {
         self.notesCLIProvider = NotesCLIProvider(rawValue: defaults.string(forKey: "yaplite.notesCLIProvider") ?? "") ?? .antigravity
         self.autoGenerateGeminiNotes = defaults.bool(forKey: "yaplite.autoGeminiNotes")
         self.geminiModelOverride = defaults.string(forKey: "yaplite.geminiModel") ?? ""
-        self.geminiPrompt = defaults.string(forKey: "yaplite.geminiPrompt") ?? GeminiCLIService.defaultPrompt
+
+        var loadedTemplates: [PromptTemplate]
+        if let data = defaults.data(forKey: "yaplite.promptTemplates"),
+           let decoded = try? JSONDecoder().decode([PromptTemplate].self, from: data),
+           !decoded.isEmpty {
+            loadedTemplates = decoded
+            // Ensure any newly introduced built-ins exist
+            for builtin in PromptTemplate.builtInTemplates where !loadedTemplates.contains(where: { $0.id == builtin.id }) {
+                loadedTemplates.append(builtin)
+            }
+        } else {
+            loadedTemplates = PromptTemplate.builtInTemplates
+            if let legacyPrompt = defaults.string(forKey: "yaplite.geminiPrompt"),
+               !legacyPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               legacyPrompt != GeminiCLIService.defaultPrompt,
+               let idx = loadedTemplates.firstIndex(where: { $0.id == PromptTemplate.meetingNotesID }) {
+                loadedTemplates[idx].prompt = legacyPrompt
+            }
+        }
+        self.promptTemplates = loadedTemplates
+
+        let savedDefaultID = defaults.string(forKey: "yaplite.defaultPromptID") ?? PromptTemplate.meetingNotesID
+        if loadedTemplates.contains(where: { $0.id == savedDefaultID }) {
+            self.defaultPromptID = savedDefaultID
+            self.selectedPreferencesPromptID = savedDefaultID
+        } else {
+            let fallbackID = loadedTemplates.first?.id ?? PromptTemplate.meetingNotesID
+            self.defaultPromptID = fallbackID
+            self.selectedPreferencesPromptID = fallbackID
+        }
 
         migrateLegacyAppSupportIfNeeded()
         loadHistory()
@@ -531,43 +568,171 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    // MARK: - AI CLI Notes Generation (Antigravity `agy` / Gemini / Ollama)
+    // MARK: - AI CLI Notes & Custom Prompt Templates (Antigravity `agy` / Gemini / Ollama)
 
     var resolvedNotesCLIPath: String? {
         GeminiCLIService.resolveBinary(for: notesCLIProvider)
     }
 
-    func resetGeminiPromptToDefault() {
-        geminiPrompt = GeminiCLIService.defaultPrompt
+    private func savePromptTemplates() {
+        if let data = try? JSONEncoder().encode(promptTemplates) {
+            UserDefaults.standard.set(data, forKey: "yaplite.promptTemplates")
+        }
     }
 
-    func generateGeminiNotes(for sessionID: UUID) {
+    var defaultPromptTemplate: PromptTemplate {
+        promptTemplates.first(where: { $0.id == defaultPromptID })
+            ?? promptTemplates.first
+            ?? PromptTemplate.builtInTemplates[0]
+    }
+
+    func activePrompt(for session: RecordingSession) -> PromptTemplate {
+        if let activeID = session.activePromptID,
+           let match = promptTemplates.first(where: { $0.id == activeID }) {
+            return match
+        }
+        return defaultPromptTemplate
+    }
+
+    func selectPrompt(for sessionID: UUID, promptID: String) {
+        guard let idx = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        // Preserve any legacy single-output notes under defaultPromptID before switching
+        if sessions[idx].promptOutputs == nil, let legacy = sessions[idx].geminiNotes, !legacy.isEmpty {
+            let initialKey = sessions[idx].activePromptID ?? defaultPromptID
+            sessions[idx].promptOutputs = [initialKey: legacy]
+        }
+        sessions[idx].activePromptID = promptID
+        if let existing = sessions[idx].output(for: promptID, defaultPromptID: defaultPromptID) {
+            sessions[idx].geminiNotes = existing
+        }
+        saveHistory()
+    }
+
+    @discardableResult
+    func createCustomPrompt(
+        name: String = "Custom Format",
+        prompt: String = ""
+    ) -> PromptTemplate {
+        let newTemplate = PromptTemplate(
+            id: "custom-\(UUID().uuidString)",
+            name: name,
+            prompt: prompt,
+            isBuiltIn: false
+        )
+        promptTemplates.append(newTemplate)
+        selectedPreferencesPromptID = newTemplate.id
+        return newTemplate
+    }
+
+    func updatePrompt(id: String, name: String? = nil, prompt: String? = nil) {
+        guard let idx = promptTemplates.firstIndex(where: { $0.id == id }) else { return }
+        if let name {
+            promptTemplates[idx].name = name
+        }
+        if let prompt {
+            promptTemplates[idx].prompt = prompt
+        }
+    }
+
+    func resetBuiltInPrompt(id: String) {
+        guard let factory = PromptTemplate.factoryPrompt(for: id),
+              let idx = promptTemplates.firstIndex(where: { $0.id == id })
+        else { return }
+        promptTemplates[idx].prompt = factory
+    }
+
+    func deleteCustomPrompt(id: String) {
+        guard let idx = promptTemplates.firstIndex(where: { $0.id == id && !$0.isBuiltIn }) else { return }
+        promptTemplates.remove(at: idx)
+        if defaultPromptID == id {
+            defaultPromptID = PromptTemplate.meetingNotesID
+        }
+        if selectedPreferencesPromptID == id {
+            selectedPreferencesPromptID = defaultPromptID
+        }
+    }
+
+    func generatePromptFromExample(
+        exampleOutput: String,
+        targetPromptID: String,
+        onComplete: (() -> Void)? = nil
+    ) {
+        let trimmed = exampleOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isSynthesizingPrompt else { return }
+        guard let template = promptTemplates.first(where: { $0.id == targetPromptID }) else { return }
+
+        errorMessage = nil
+        isSynthesizingPrompt = true
+
+        let providerSnapshot = notesCLIProvider
+        let modelSnapshot = geminiModelOverride
+        let nameSnapshot = template.name
+
+        Task {
+            do {
+                let synthesized = try await GeminiCLIService.synthesizePromptFromExample(
+                    exampleOutput: trimmed,
+                    templateName: nameSnapshot,
+                    provider: providerSnapshot,
+                    modelOverride: modelSnapshot
+                )
+                self.isSynthesizingPrompt = false
+                if let idx = self.promptTemplates.firstIndex(where: { $0.id == targetPromptID }) {
+                    self.promptTemplates[idx].prompt = synthesized
+                }
+                self.showTransientToast("Generated reusable prompt from example")
+                onComplete?()
+            } catch {
+                self.isSynthesizingPrompt = false
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func generateGeminiNotes(for sessionID: UUID, promptID: String? = nil) {
         guard !summarizingSessionIDs.contains(sessionID),
               let session = sessions.first(where: { $0.id == sessionID })
         else { return }
+
+        let chosenTemplate: PromptTemplate
+        if let promptID, let found = promptTemplates.first(where: { $0.id == promptID }) {
+            chosenTemplate = found
+            selectPrompt(for: sessionID, promptID: found.id)
+        } else {
+            chosenTemplate = activePrompt(for: session)
+            selectPrompt(for: sessionID, promptID: chosenTemplate.id)
+        }
+
+        let refreshedSession = sessions.first(where: { $0.id == sessionID }) ?? session
 
         errorMessage = nil
         summarizingSessionIDs.insert(sessionID)
 
         let providerSnapshot = notesCLIProvider
-        let promptSnapshot = geminiPrompt
+        let promptSnapshot = chosenTemplate.prompt
+        let templateIDSnapshot = chosenTemplate.id
+        let templateNameSnapshot = chosenTemplate.name
         let modelSnapshot = geminiModelOverride
 
         Task {
             do {
                 let notes = try await GeminiCLIService.generateNotes(
-                    for: session,
+                    for: refreshedSession,
                     provider: providerSnapshot,
                     prompt: promptSnapshot,
                     modelOverride: modelSnapshot
                 )
                 self.summarizingSessionIDs.remove(sessionID)
                 if let idx = self.sessions.firstIndex(where: { $0.id == sessionID }) {
+                    var outputs = self.sessions[idx].promptOutputs ?? [:]
+                    outputs[templateIDSnapshot] = notes
+                    self.sessions[idx].promptOutputs = outputs
+                    self.sessions[idx].activePromptID = templateIDSnapshot
                     self.sessions[idx].geminiNotes = notes
                     self.sessions[idx].geminiGeneratedAt = Date()
                     self.saveHistory()
                 }
-                self.showTransientToast("\(providerSnapshot.shortName) notes & takeaways ready")
+                self.showTransientToast("\(templateNameSnapshot) ready")
             } catch {
                 self.summarizingSessionIDs.remove(sessionID)
                 self.errorMessage = error.localizedDescription

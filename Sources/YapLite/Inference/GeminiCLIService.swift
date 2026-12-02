@@ -121,19 +121,6 @@ enum GeminiCLIService {
         modelOverride: String? = nil,
         customBinaryPath: String? = nil
     ) async throws -> String {
-        guard let binaryPath = resolveBinary(for: provider, customPath: customBinaryPath) else {
-            let hint: String
-            switch provider {
-            case .antigravity:
-                hint = "Install standalone Antigravity CLI via `\(agyInstallCommand)` and run `agy` once in terminal to sign in."
-            case .gemini:
-                hint = "Install `gemini` CLI in `/opt/homebrew/bin` or `~/.local/bin`."
-            case .ollama:
-                hint = "Install Ollama (`brew install ollama`) and pull a model (e.g. `ollama pull qwen2.5:7b`)."
-            }
-            throw GeminiCLIError.binaryNotFound(provider: provider, hint: hint)
-        }
-
         let body = session.formattedTranscript(includeTimestamps: true).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else {
             throw GeminiCLIError.emptyTranscript
@@ -142,7 +129,6 @@ enum GeminiCLIService {
         let effectivePrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? defaultPrompt
             : prompt
-        let trimmedModel = modelOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         let dateFormatter = DateFormatter()
         dateFormatter.dateStyle = .medium
@@ -162,6 +148,96 @@ enum GeminiCLIService {
         </transcript>
         """
 
+        return try await runCLI(
+            provider: provider,
+            instruction: effectivePrompt,
+            payload: metadataAndTranscript,
+            largeFileFallbackLabel: "recording transcript",
+            modelOverride: modelOverride,
+            customBinaryPath: customBinaryPath
+        )
+    }
+
+    /// Reverse-engineers a reusable transcript-transformation prompt from a user-supplied "good output" example.
+    static func synthesizePromptFromExample(
+        exampleOutput: String,
+        templateName: String,
+        provider: NotesCLIProvider,
+        modelOverride: String? = nil,
+        customBinaryPath: String? = nil
+    ) async throws -> String {
+        let trimmedExample = exampleOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedExample.isEmpty else {
+            throw GeminiCLIError.emptyTranscript
+        }
+
+        let nameContext = templateName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Custom Output Format"
+            : templateName.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let metaInstruction = """
+        You are an expert prompt architect for a speech-to-text & speaker-diarization recorder app.
+        The user has pasted an example of their ideal "good output" for a template named "\(nameContext)".
+
+        Your job: Write a clear, reusable prompt instruction that transforms ANY future diarized speech transcript into an output matching the exact structure, formatting, tone, conciseness, and conventions of the user's example.
+
+        Strict requirements for the prompt you write:
+        1. Abstract away ALL specific names, companies, dates, numbers, and facts from the example into `<angle-bracket placeholders>` so zero literal content from the example ever leaks into future outputs.
+        2. Capture the exact Markdown hierarchy (headings, subheadings, bullet styles, checkboxes `- [ ]`, tables, bold labels, timestamp usage, or prose paragraphs) used in the example.
+        3. Include a crisp `Rules:` section enforcing grounding strictly in the transcript, repairing obvious phonetic speech-to-text errors, matching the example's voice/brevity, and omitting sections when empty.
+        4. Include an `Output Format (Markdown):` skeleton mirroring the example's layout.
+        5. Output ONLY the raw reusable prompt text itself—do NOT wrap it in triple-backtick code fences and do NOT include conversational preamble like "Here is the generated prompt:".
+        """
+
+        let payload = """
+        <good_output_example>
+        \(trimmedExample)
+        </good_output_example>
+        """
+
+        var generated = try await runCLI(
+            provider: provider,
+            instruction: metaInstruction,
+            payload: payload,
+            largeFileFallbackLabel: "good output example",
+            modelOverride: modelOverride,
+            customBinaryPath: customBinaryPath
+        )
+
+        // Strip accidental outer ```markdown / ``` fences if a model still emitted them
+        if generated.hasPrefix("```") {
+            var lines = generated.components(separatedBy: .newlines)
+            if !lines.isEmpty { lines.removeFirst() }
+            if let last = lines.last, last.trimmingCharacters(in: .whitespaces) == "```" {
+                lines.removeLast()
+            }
+            generated = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return generated
+    }
+
+    private static func runCLI(
+        provider: NotesCLIProvider,
+        instruction: String,
+        payload: String,
+        largeFileFallbackLabel: String,
+        modelOverride: String? = nil,
+        customBinaryPath: String? = nil
+    ) async throws -> String {
+        guard let binaryPath = resolveBinary(for: provider, customPath: customBinaryPath) else {
+            let hint: String
+            switch provider {
+            case .antigravity:
+                hint = "Install standalone Antigravity CLI via `\(agyInstallCommand)` and run `agy` once in terminal to sign in."
+            case .gemini:
+                hint = "Install `gemini` CLI in `/opt/homebrew/bin` or `~/.local/bin`."
+            case .ollama:
+                hint = "Install Ollama (`brew install ollama`) and pull a model (e.g. `ollama pull qwen2.5:7b`)."
+            }
+            throw GeminiCLIError.binaryNotFound(provider: provider, hint: hint)
+        }
+
+        let trimmedModel = modelOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let home = FileManager.default.homeDirectoryForCurrentUser.path
 
         return try await Task.detached(priority: .userInitiated) {
@@ -184,32 +260,30 @@ enum GeminiCLIService {
                 if !trimmedModel.isEmpty {
                     args.append(contentsOf: ["--model", trimmedModel])
                 }
-                // Under ~180 KB (~2.5 hrs of speech), inline directly into --print for zero tool-call overhead.
-                // Above ~180 KB (e.g. 10-hour recordings), write to tempRunDir/transcript.txt to bypass macOS ARG_MAX.
-                if metadataAndTranscript.utf8.count <= 180_000 {
-                    let combined = "\(effectivePrompt)\n\n\(metadataAndTranscript)"
+                if payload.utf8.count <= 180_000 {
+                    let combined = "\(instruction)\n\n\(payload)"
                     args.append("--print=\(combined)")
                 } else {
-                    let transcriptFile = tempRunDir.appendingPathComponent("transcript.txt")
-                    try metadataAndTranscript.write(to: transcriptFile, atomically: true, encoding: .utf8)
+                    let inputFile = tempRunDir.appendingPathComponent("input.txt")
+                    try payload.write(to: inputFile, atomically: true, encoding: .utf8)
                     args.append(contentsOf: ["--add-dir", tempRunDir.path])
-                    let filePrompt = "Read the complete recording transcript at \(transcriptFile.path) and output ONLY the Markdown notes following these instructions:\n\n\(effectivePrompt)"
+                    let filePrompt = "Read the complete \(largeFileFallbackLabel) at \(inputFile.path) and follow these instructions strictly:\n\n\(instruction)"
                     args.append("--print=\(filePrompt)")
                 }
                 process.arguments = args
 
             case .gemini:
-                var args = ["--skip-trust", "-o", "text", "-p", effectivePrompt]
+                var args = ["--skip-trust", "-o", "text", "-p", instruction]
                 if !trimmedModel.isEmpty {
                     args.insert(contentsOf: ["-m", trimmedModel], at: 1)
                 }
                 process.arguments = args
-                stdinPayload = metadataAndTranscript
+                stdinPayload = payload
 
             case .ollama:
                 let ollamaModel = trimmedModel.isEmpty ? "qwen2.5:7b" : trimmedModel
                 process.arguments = ["run", ollamaModel]
-                stdinPayload = "\(effectivePrompt)\n\n\(metadataAndTranscript)"
+                stdinPayload = "\(instruction)\n\n\(payload)"
             }
 
             var env = ProcessInfo.processInfo.environment
