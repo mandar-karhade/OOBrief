@@ -59,7 +59,9 @@ if [[ "$SIGN_IDENTITY" == "-" ]]; then
   codesign --force --deep --entitlements "$ENTITLEMENTS" --sign - "$APP_DIR"
 else
   echo "==> Signing YapLite.app with Developer ID ($SIGN_IDENTITY) + Hardened Runtime..."
-  find "$RES_DIR" -name "*.bundle" -exec codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" {} \;
+  if [[ -f "$MACOS_DIR/mlx.metallib" ]]; then
+    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$MACOS_DIR/mlx.metallib"
+  fi
   codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP_DIR"
 fi
 
