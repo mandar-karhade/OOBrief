@@ -2,19 +2,19 @@ import AppKit
 import SwiftUI
 
 extension Notification.Name {
-    static let yapLiteOpenURL = Notification.Name("io.github.mandar-karhade.yaplite.openURL")
+    static let ooBriefOpenURL = Notification.Name("org.onlyoffline.oobrief.openURL")
 }
 
 final class YapAppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            NotificationCenter.default.post(name: .yapLiteOpenURL, object: url)
+            NotificationCenter.default.post(name: .ooBriefOpenURL, object: url)
         }
     }
 }
 
 @main
-struct YapLiteApp: App {
+struct OOBriefApp: App {
     @NSApplicationDelegateAdaptor(YapAppDelegate.self) private var appDelegate
     @StateObject private var viewModel = AppViewModel()
 
@@ -39,7 +39,7 @@ struct YapLiteApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("YapLite", id: "studio") {
+        Window("OO Brief", id: "studio") {
             TranscriptStudioView(viewModel: viewModel)
                 .onOpenURL { url in
                     viewModel.handleIncomingURL(url)

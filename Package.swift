@@ -2,19 +2,19 @@
 import PackageDescription
 
 let package = Package(
-    name: "YapLite",
+    name: "OOBrief",
     platforms: [
         .macOS(.v15)
     ],
     products: [
-        .executable(name: "YapLite", targets: ["YapLite"])
+        .executable(name: "OOBrief", targets: ["OOBrief"])
     ],
     dependencies: [
         .package(url: "https://github.com/soniqo/speech-swift", branch: "main")
     ],
     targets: [
         .executableTarget(
-            name: "YapLite",
+            name: "OOBrief",
             dependencies: [
                 .product(name: "MossTranscribe", package: "speech-swift"),
                 .product(name: "AudioCommon", package: "speech-swift")

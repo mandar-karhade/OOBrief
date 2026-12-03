@@ -79,6 +79,18 @@ func drawIcon(pixelSize: Int, pointSize: Int) -> Data {
     ctx.setLineWidth(max(1.0, s * 0.004))
     ctx.strokePath()
 
+    // Subtle OnlyOffline "OO" double-ring mark in top-left of studio well
+    let ringR = s * 0.028
+    let ringStroke = max(1.2, s * 0.008)
+    let ooY = wellRect.maxY - wellRect.height * 0.15
+    let ooLeftX = wellRect.minX + wellRect.width * 0.16
+    ctx.saveGState()
+    ctx.setStrokeColor(CGColor(srgbRed: 0.937, green: 0.925, blue: 0.902, alpha: 0.55))
+    ctx.setLineWidth(ringStroke)
+    ctx.strokeEllipse(in: CGRect(x: ooLeftX - ringR, y: ooY - ringR, width: ringR * 2, height: ringR * 2))
+    ctx.strokeEllipse(in: CGRect(x: ooLeftX + ringR * 1.45, y: ooY - ringR, width: ringR * 2, height: ringR * 2))
+    ctx.restoreGState()
+
     // Recorder Ember tally indicator in top-right corner of the inner well (#E06336)
     let tallyRadius = s * 0.036
     let tallyCenter = CGPoint(

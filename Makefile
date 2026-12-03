@@ -10,7 +10,6 @@ notarize:
 	@ID="$${DEVELOPER_ID:-$$(security find-identity -v -p codesigning | awk -F'\"' '/Developer ID Application:/ {print $$2; exit}')}"; \
 	if [[ -z "$$ID" ]]; then \
 		echo "Error: No 'Developer ID Application' certificate found in Keychain."; \
-		echo "Add your signing Apple account in Xcode -> Settings -> Accounts -> Manage Certificates -> '+' -> Developer ID Application."; \
 		exit 1; \
 	fi; \
 	DEVELOPER_ID="$$ID" bash ./scripts/package_app.sh release; \
@@ -23,15 +22,17 @@ debug-app:
 	bash ./scripts/package_app.sh debug
 
 run: app
+	pkill -ix oobrief 2>/dev/null || true
 	pkill -ix yaplite 2>/dev/null || true
 	sleep 0.5
-	open ./dist/YapLite.app
+	open ./dist/OOBrief.app
 
 relaunch:
+	pkill -ix oobrief 2>/dev/null || true
 	pkill -ix yaplite 2>/dev/null || true
 	pkill -ix myyap 2>/dev/null || true
 	sleep 0.5
-	open ./dist/YapLite.app
+	open ./dist/OOBrief.app
 
 clean:
 	swift package clean

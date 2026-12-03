@@ -5,7 +5,7 @@ CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="$ROOT/.build"
 
-echo "==> Building YapLite ($CONFIG)..."
+echo "==> Building OOBrief ($CONFIG)..."
 swift build --package-path "$ROOT" -c "$CONFIG" --disable-sandbox
 
 echo "==> Ensuring MLX Metal library (mlx.metallib)..."
@@ -26,23 +26,23 @@ echo "==> Ensuring MLX Metal library (mlx.metallib)..."
 )
 
 BIN_DIR="$BUILD_DIR/$CONFIG"
-if [[ ! -f "$BIN_DIR/YapLite" ]]; then
+if [[ ! -f "$BIN_DIR/OOBrief" ]]; then
   BIN_DIR="$(find "$BUILD_DIR" -maxdepth 3 -type d -path "*/$CONFIG" | head -n 1)"
 fi
 
-APP_DIR="$ROOT/dist/YapLite.app"
+APP_DIR="$ROOT/dist/OOBrief.app"
 MACOS_DIR="$APP_DIR/Contents/MacOS"
 RES_DIR="$APP_DIR/Contents/Resources"
 
-rm -rf "$APP_DIR"
+rm -rf "$APP_DIR" "$ROOT/dist/YapLite.app"
 mkdir -p "$MACOS_DIR" "$RES_DIR"
 
 cp "$ROOT/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
 if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then
   cp "$ROOT/Resources/AppIcon.icns" "$RES_DIR/AppIcon.icns"
 fi
-cp "$BIN_DIR/YapLite" "$MACOS_DIR/YapLite"
-chmod +x "$MACOS_DIR/YapLite"
+cp "$BIN_DIR/OOBrief" "$MACOS_DIR/OOBrief"
+chmod +x "$MACOS_DIR/OOBrief"
 
 if [[ -f "$BIN_DIR/mlx.metallib" ]]; then
   cp "$BIN_DIR/mlx.metallib" "$MACOS_DIR/mlx.metallib"
@@ -55,10 +55,10 @@ SIGN_IDENTITY="${DEVELOPER_ID:-"-"}"
 ENTITLEMENTS="$ROOT/Resources/YapLite.entitlements"
 
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
-  echo "==> Ad-hoc signing YapLite.app..."
+  echo "==> Ad-hoc signing OOBrief.app..."
   codesign --force --deep --entitlements "$ENTITLEMENTS" --sign - "$APP_DIR"
 else
-  echo "==> Signing YapLite.app with Developer ID ($SIGN_IDENTITY) + Hardened Runtime..."
+  echo "==> Signing OOBrief.app with Developer ID ($SIGN_IDENTITY) + Hardened Runtime..."
   if [[ -f "$MACOS_DIR/mlx.metallib" ]]; then
     codesign --force --timestamp --sign "$SIGN_IDENTITY" "$MACOS_DIR/mlx.metallib"
   fi

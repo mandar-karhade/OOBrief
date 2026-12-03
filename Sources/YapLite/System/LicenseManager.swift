@@ -83,13 +83,13 @@ enum LicenseValidationError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .emptyKey:
-            return "Paste a license serial (YAP1-…) or click your yaplite://activate link."
+            return "Paste a license serial (OOB1-…) or click your oobrief://activate link."
         case .malformedSerial:
-            return "Unrecognized serial format. Expected a key starting with YAP1-."
+            return "Unrecognized serial format. Expected a key starting with OOB1-."
         case .invalidSignature:
             return "License signature verification failed."
         case .unsupportedVersion:
-            return "This license key requires a newer version of YapLite."
+            return "This license key requires a newer version of OO Brief."
         case .invalidEmail:
             return "Enter a valid email address to receive your free 50/month activation link."
         case .portalError(let msg):
@@ -102,9 +102,9 @@ enum LicenseManager {
     /// Ed25519 public key corresponding to `.yaplite-signing-key.secret`.
     static let publicKeyBase64 = "Bn66mLiHCNWfnWBq0J6r0eBamGCmuDclyQrkDkm7/Ck="
 
-    /// Base URL of your Cloudflare Worker licensing portal (update once deployed with `wrangler deploy`).
-    static let licensingPortalBaseURL = URL(string: "https://license.yaplite.app")!
-    static let purchasePortalURL = URL(string: "https://license.yaplite.app/#pro")!
+    /// Base URL of the OnlyOffline licensing portal (`onlyoffline.org`).
+    static let licensingPortalBaseURL = URL(string: "https://onlyoffline.org")!
+    static let purchasePortalURL = URL(string: "https://onlyoffline.org/oobrief/#pricing")!
 
     private static let storedKeyDefaultsKey = "yaplite.licenseKey"
     private static let meetingTimestampsDefaultsKey = "yaplite.completedMeetingTimestamps"
@@ -173,7 +173,7 @@ enum LicenseManager {
             throw LicenseValidationError.invalidEmail
         }
 
-        var request = URLRequest(url: licensingPortalBaseURL.appendingPathComponent("api/free-pass"))
+        var request = URLRequest(url: licensingPortalBaseURL.appendingPathComponent("api/oobrief/free-pass"))
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -185,14 +185,14 @@ enum LicenseManager {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
             throw LicenseValidationError.portalError(
-                "Could not reach licensing portal (\(licensingPortalBaseURL.host ?? "")). Deploy your Cloudflare Worker or paste a YAP1-… key directly."
+                "Could not reach onlyoffline.org. Check your connection or paste an OOB1-… serial directly."
             )
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if status >= 200 && status < 300 {
-                return (json["message"] as? String) ?? "Check \(clean) for your 1-click yaplite://activate link!"
+                return (json["message"] as? String) ?? "Check \(clean) for your 1-click oobrief://activate link!"
             }
             if let errMsg = json["error"] as? String {
                 throw LicenseValidationError.portalError(errMsg)
@@ -202,7 +202,7 @@ enum LicenseManager {
         guard status >= 200 && status < 300 else {
             throw LicenseValidationError.portalError("Licensing service returned HTTP \(status).")
         }
-        return "Check \(clean) for your 1-click yaplite://activate link!"
+        return "Check \(clean) for your 1-click oobrief://activate link!"
     }
 
     // MARK: - Offline Ed25519 Token Storage & Verification
@@ -229,7 +229,7 @@ enum LicenseManager {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: trimmed),
            let scheme = url.scheme?.lowercased(),
-           scheme == "yaplite",
+           (scheme == "oobrief" || scheme == "yaplite"),
            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let keyParam = comps.queryItems?.first(where: { $0.name == "key" || $0.name == "license" })?.value {
             return keyParam.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,11 +243,12 @@ enum LicenseManager {
             throw LicenseValidationError.emptyKey
         }
 
-        guard candidate.hasPrefix("YAP1-") else {
+        let body: String
+        if candidate.hasPrefix("OOB1-") || candidate.hasPrefix("YAP1-") {
+            body = String(candidate.dropFirst(5))
+        } else {
             throw LicenseValidationError.malformedSerial
         }
-
-        let body = String(candidate.dropFirst(5))
         let parts = body.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 2 else {
             throw LicenseValidationError.malformedSerial

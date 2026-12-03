@@ -1316,6 +1316,8 @@ struct PreferencesSheetView: View {
                 Toggle("Show floating recording pill", isOn: $viewModel.showFloatingHUD)
 
                 Toggle("Acoustic echo cancellation (for laptop speakers)", isOn: $viewModel.enableEchoCancellation)
+
+                Toggle("Check for app updates automatically (off = zero background network)", isOn: $viewModel.autoCheckUpdates)
             }
             .formStyle(.grouped)
         }
@@ -1508,7 +1510,7 @@ struct PreferencesSheetView: View {
                         if showExampleBuilder {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
-                                    Text("Paste an example of a \"good output\" you want YapLite to mimic")
+                                    Text("Paste an example of a \"good output\" you want OO Brief to mimic")
                                         .font(.system(size: 11.5, weight: .medium))
                                     Spacer()
                                     Button {
@@ -1671,7 +1673,7 @@ struct PreferencesSheetView: View {
             if tier != .lifetimePro {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Lifetime Pro — Unlimited length + Unlimited meetings + AI CLI")
+                        Text("Lifetime Pro ($12 + tax Early Supporter) — Unlimited + AI CLI")
                             .font(.system(size: 12.5, weight: .medium))
                         Spacer()
                         Button("Buy One-Time License…") {
@@ -1681,7 +1683,7 @@ struct PreferencesSheetView: View {
                     }
 
                     HStack(spacing: 8) {
-                        TextField("Paste YAP1-… serial or yaplite://activate?key=…", text: $serialInputDraft)
+                        TextField("Paste OOB1-… serial or oobrief://activate?key=…", text: $serialInputDraft)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12, design: .monospaced))
 
@@ -1731,7 +1733,7 @@ struct PreferencesSheetView: View {
 
             // App Version & Update Checker Bar
             HStack(spacing: 10) {
-                Text("YapLite v\(UpdateChecker.currentVersion)")
+                Text("OO Brief v\(UpdateChecker.currentVersion)")
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary)
 

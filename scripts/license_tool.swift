@@ -87,11 +87,12 @@ case "issue":
     let payloadB64 = payloadData.base64URLEncoded
     let sig = try privateKey.signature(for: Data(payloadB64.utf8))
     let sigB64 = sig.base64URLEncoded
-    let serial = "YAP1-\(payloadB64).\(sigB64)"
+    let serial = "OOB1-\(payloadB64).\(sigB64)"
     let encodedKey = serial.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? serial
-    let magicLink = "yaplite://activate?key=\(encodedKey)"
+    let magicLink = "oobrief://activate?key=\(encodedKey)"
 
     print("Subject:    \(subject)")
+    print("Tier:       \(tier)")
     print("Serial Key: \(serial)")
     print("Magic Link: \(magicLink)")
 

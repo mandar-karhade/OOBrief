@@ -66,6 +66,11 @@ final class AppViewModel: ObservableObject {
         didSet { UserDefaults.standard.set(defaultPromptID, forKey: "yaplite.defaultPromptID") }
     }
 
+    /// Defaults to OFF so OO Brief makes zero background network connections unless opted in.
+    @Published var autoCheckUpdates: Bool {
+        didSet { UserDefaults.standard.set(autoCheckUpdates, forKey: "oobrief.autoCheckUpdates") }
+    }
+
     // MARK: - Live Runtime State
 
     @Published private(set) var isRecording = false
@@ -129,6 +134,11 @@ final class AppViewModel: ObservableObject {
     }
 
     var appSupportDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("OOBrief", isDirectory: true)
+    }
+
+    private var legacyYapLiteSupportDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("YapLite", isDirectory: true)
     }
@@ -200,6 +210,7 @@ final class AppViewModel: ObservableObject {
             self.selectedPreferencesPromptID = fallbackID
         }
 
+        self.autoCheckUpdates = defaults.bool(forKey: "oobrief.autoCheckUpdates")
         self.verifiedLicense = LicenseManager.loadStoredLicense()
         self.meetingsUsedThisWeek = LicenseManager.meetingsUsedThisWeek()
         self.meetingsUsedThisMonth = LicenseManager.meetingsUsedThisMonth()
@@ -210,7 +221,9 @@ final class AppViewModel: ObservableObject {
         bindGlobalHotkey()
         bindIncomingURLObserver()
         warmUpModelSilently()
-        checkForAppUpdates(manual: false)
+        if self.autoCheckUpdates {
+            checkForAppUpdates(manual: false)
+        }
     }
 
     // MARK: - 3-Tier Plan, Quotas, Magic Links & Updates
@@ -245,7 +258,7 @@ final class AppViewModel: ObservableObject {
                 if let update {
                     self.availableUpdate = update
                     if manual {
-                        self.updateCheckFeedback = "YapLite \(update.version) is available!"
+                        self.updateCheckFeedback = "OO Brief \(update.version) is available!"
                     }
                 } else if manual {
                     self.updateCheckFeedback = "You're on the latest version (v\(UpdateChecker.currentVersion))."
@@ -276,7 +289,7 @@ final class AppViewModel: ObservableObject {
 
     private func bindIncomingURLObserver() {
         NotificationCenter.default.addObserver(
-            forName: .yapLiteOpenURL,
+            forName: .ooBriefOpenURL,
             object: nil,
             queue: .main
         ) { [weak self] note in
@@ -288,7 +301,8 @@ final class AppViewModel: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "yaplite" else { return }
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard scheme == "oobrief" || scheme == "yaplite" else { return }
         let host = url.host?.lowercased() ?? ""
         if host == "activate" || url.absoluteString.contains("key=") {
             do {
@@ -1016,7 +1030,7 @@ final class AppViewModel: ObservableObject {
                    stats.framesCaptured > 16_000,
                    stats.nonSilentFrames == 0,
                    self.permissionBanner == nil {
-                    self.permissionBanner = "System audio tap is receiving silence—play audio or grant YapLite System Audio Recording permission in System Settings."
+                    self.permissionBanner = "System audio tap is receiving silence—play audio or grant OO Brief System Audio Recording permission in System Settings."
                 }
             }
         }
@@ -1041,9 +1055,12 @@ final class AppViewModel: ObservableObject {
 
     private func migrateLegacyAppSupportIfNeeded() {
         let fm = FileManager.default
-        if !fm.fileExists(atPath: appSupportDirectory.path),
-           fm.fileExists(atPath: legacyAppSupportDirectory.path) {
-            try? fm.moveItem(at: legacyAppSupportDirectory, to: appSupportDirectory)
+        if !fm.fileExists(atPath: appSupportDirectory.path) {
+            if fm.fileExists(atPath: legacyYapLiteSupportDirectory.path) {
+                try? fm.moveItem(at: legacyYapLiteSupportDirectory, to: appSupportDirectory)
+            } else if fm.fileExists(atPath: legacyAppSupportDirectory.path) {
+                try? fm.moveItem(at: legacyAppSupportDirectory, to: appSupportDirectory)
+            }
         }
     }
 

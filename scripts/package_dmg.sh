@@ -2,31 +2,31 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_DIR="$ROOT/dist/YapLite.app"
+APP_DIR="$ROOT/dist/OOBrief.app"
 
 if [[ ! -d "$APP_DIR" ]]; then
   bash "$ROOT/scripts/package_app.sh" release
 fi
 
 VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_DIR/Contents/Info.plist")"
-DMG_NAME="YapLite-${VERSION}-arm64.dmg"
+DMG_NAME="OOBrief-${VERSION}-arm64.dmg"
 DMG_PATH="$ROOT/dist/$DMG_NAME"
-STAGE_DIR="$(mktemp -d /tmp/yaplite-dmg.XXXXXX)"
+STAGE_DIR="$(mktemp -d /tmp/oobrief-dmg.XXXXXX)"
 
 cleanup() {
   rm -rf "$STAGE_DIR"
 }
 trap cleanup EXIT
 
-echo "==> Staging YapLite.app + Applications shortcut..."
-cp -R "$APP_DIR" "$STAGE_DIR/YapLite.app"
+echo "==> Staging OOBrief.app + Applications shortcut..."
+cp -R "$APP_DIR" "$STAGE_DIR/OOBrief.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 
-rm -f "$DMG_PATH"
+rm -f "$DMG_PATH" "$ROOT"/dist/YapLite-*.dmg "$ROOT"/dist/YapLite-*.sha256
 
 echo "==> Creating compressed disk image: $DMG_PATH..."
 hdiutil create \
-  -volname "YapLite" \
+  -volname "OO Brief" \
   -srcfolder "$STAGE_DIR" \
   -ov \
   -format UDZO \

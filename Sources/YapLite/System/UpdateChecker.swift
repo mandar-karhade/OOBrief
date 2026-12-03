@@ -44,7 +44,7 @@ enum UpdateChecker {
         request.httpMethod = "GET"
         request.timeoutInterval = 12
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("YapLite/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("OOBrief/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

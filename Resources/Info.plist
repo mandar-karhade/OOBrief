@@ -5,22 +5,23 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>YapLite</string>
+    <string>OO Brief</string>
     <key>CFBundleExecutable</key>
-    <string>YapLite</string>
+    <string>OOBrief</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.mandar-karhade.yaplite</string>
+    <string>org.onlyoffline.oobrief</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>CFBundleURLName</key>
-            <string>io.github.mandar-karhade.yaplite</string>
+            <string>org.onlyoffline.oobrief</string>
             <key>CFBundleURLSchemes</key>
             <array>
+                <string>oobrief</string>
                 <string>yaplite</string>
             </array>
         </dict>
@@ -28,7 +29,7 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>YapLite</string>
+    <string>OO Brief</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -42,8 +43,8 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>YapLite uses your microphone for 100% local voice dictation and multi-speaker meeting transcription.</string>
+    <string>OO Brief uses your microphone for 100% local voice recording and multi-speaker meeting transcription.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>YapLite taps macOS system audio locally (no BlackHole or cloud servers) to transcribe and diarize calls, meetings, and media.</string>
+    <string>OO Brief taps macOS system audio locally (no BlackHole or cloud servers) to transcribe and diarize calls, meetings, and media.</string>
 </dict>
 </plist>

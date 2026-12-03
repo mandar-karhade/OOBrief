@@ -108,7 +108,7 @@ final class UnifiedAudioCaptureEngine {
     static let targetSampleRate = 16_000
 
     private let lock = NSLock()
-    private let spoolQueue = DispatchQueue(label: "io.github.mandar-karhade.yaplite.audio-spool", qos: .userInitiated)
+    private let spoolQueue = DispatchQueue(label: "org.onlyoffline.oobrief.audio-spool", qos: .userInitiated)
     private var spoolTimer: DispatchSourceTimer?
 
     private var audioIO: AudioIO?

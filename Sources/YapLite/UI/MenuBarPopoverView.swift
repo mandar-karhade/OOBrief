@@ -56,7 +56,7 @@ struct MenuBarPopoverView: View {
 
     private var headerSection: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text("YapLite")
+            Text("OO Brief")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(YapTheme.inkPrimary)
 
@@ -88,7 +88,7 @@ struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                .help("Download YapLite v\(update.version)")
+                .help("Download OO Brief v\(update.version)")
             }
 
             KeycapBadge(label: viewModel.hotkeyPreset.displayString)
