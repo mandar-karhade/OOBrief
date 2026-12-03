@@ -483,7 +483,7 @@ final class AppViewModel: ObservableObject {
         }
 
         if summary.hadSilentSystemTapWarning {
-            permissionBanner = "System audio delivered only silence. Check System Settings → Privacy & Security → Screen & System Audio Recording and enable YapLite."
+            permissionBanner = "System audio delivered only silence. Check System Settings → Privacy & Security → Screen & System Audio Recording and enable OO Brief."
         }
 
         guard let coordinator else { return }

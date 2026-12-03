@@ -29,8 +29,12 @@ extension Data {
     }
 }
 
-let keyFile = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-    .appendingPathComponent(".yaplite-signing-key.secret")
+let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+let primaryKeyFile = cwd.appendingPathComponent(".oobrief-signing-key.secret")
+let legacyKeyFile = cwd.appendingPathComponent(".yaplite-signing-key.secret")
+let keyFile = FileManager.default.fileExists(atPath: primaryKeyFile.path) || !FileManager.default.fileExists(atPath: legacyKeyFile.path)
+    ? primaryKeyFile
+    : legacyKeyFile
 
 let args = Array(CommandLine.arguments.dropFirst())
 let cmd = args.first ?? "help"
@@ -59,7 +63,7 @@ case "issue":
     let tierArg = (args.count > 2 ? args[2] : "lifetime").lowercased()
     let tier = (tierArg == "free") ? "free" : "lifetime"
     let privB64: String
-    if let envKey = ProcessInfo.processInfo.environment["YAPLITE_SIGNING_PRIVATE_KEY"], !envKey.isEmpty {
+    if let envKey = ProcessInfo.processInfo.environment["OOBRIEF_SIGNING_PRIVATE_KEY"] ?? ProcessInfo.processInfo.environment["YAPLITE_SIGNING_PRIVATE_KEY"], !envKey.isEmpty {
         privB64 = envKey.trimmingCharacters(in: .whitespacesAndNewlines)
     } else if let fileKey = try? String(contentsOf: keyFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) {
         privB64 = fileKey
@@ -98,7 +102,7 @@ case "issue":
 
 default:
     print("""
-    YapLite Offline Ed25519 License Tool
+    OO Brief Offline Ed25519 License Tool
     Usage:
       swift scripts/license_tool.swift init
       swift scripts/license_tool.swift issue "buyer@email.com"
