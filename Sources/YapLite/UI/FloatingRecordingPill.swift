@@ -151,9 +151,9 @@ struct FloatingRecordingPillView: View {
         }
         if viewModel.isPreparingTTS {
             if let prog = viewModel.ttsDownloadProgress {
-                return "Kokoro Voice \(Int(prog * 100))%"
+                return "Studio Voices \(Int(prog * 100))%"
             }
-            return "Preparing voice…"
+            return "Preparing studio voice…"
         }
         if viewModel.isSpeaking {
             return viewModel.speakingPreviewText.isEmpty ? "Speaking" : viewModel.speakingPreviewText
@@ -172,7 +172,7 @@ struct FloatingRecordingPillView: View {
             return "\(viewModel.captureMode.title) · \(viewModel.hotkeyPreset.displayString)"
         }
         if viewModel.isPreparingTTS {
-            return "Local Kokoro 82M voice"
+            return "Supertonic 44.1 kHz"
         }
         if viewModel.isSpeaking {
             let stopHint = viewModel.speakHotkeyPreset == .disabled ? "Click stop" : "\(viewModel.speakHotkeyPreset.displayString) to stop"

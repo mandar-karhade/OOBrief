@@ -63,6 +63,26 @@ struct OOBriefApp: App {
         setenv("DO_NOT_TRACK", "1", 1)
         setenv("HF_HUB_DISABLE_TELEMETRY", "1", 1)
         setenv("OTEL_SDK_DISABLED", "true", 1)
+
+        if CommandLine.arguments.contains("--tts-selftest") {
+            var finished = false
+            Task {
+                do {
+                    let report = try await KokoroSpeechService().runSelfTest()
+                    print(report)
+                    fflush(stdout)
+                    exit(0)
+                } catch {
+                    fputs("Self-test failed: \(error.localizedDescription)\n", stderr)
+                    fflush(stderr)
+                    exit(1)
+                }
+                finished = true
+            }
+            while !finished {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+        }
     }
 
     var body: some Scene {

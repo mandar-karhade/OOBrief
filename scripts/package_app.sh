@@ -62,7 +62,6 @@ else
   if [[ -f "$MACOS_DIR/mlx.metallib" ]]; then
     codesign --force --timestamp --sign "$SIGN_IDENTITY" "$MACOS_DIR/mlx.metallib"
   fi
-  find "$RES_DIR" -maxdepth 1 -name "*.bundle" -exec codesign --force --timestamp --sign "$SIGN_IDENTITY" {} \;
   codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP_DIR"
 fi
 

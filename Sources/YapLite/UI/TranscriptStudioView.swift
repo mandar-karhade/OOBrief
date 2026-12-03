@@ -618,7 +618,7 @@ struct TranscriptStudioView: View {
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                     .contextMenu {
-                                        Button("Speak with Kokoro") {
+                                        Button("Speak selection") {
                                             Task { @MainActor in
                                                 if case .text(let sel) = await SelectedTextGrabber.grabSelectedText() {
                                                     viewModel.speakText(sel)
@@ -1001,7 +1001,7 @@ private struct SessionTableRowView: View {
             }
         }
         Divider()
-        Button("Speak with Kokoro") {
+        Button("Read aloud") {
             onSpeakSession()
         }
         Button("Export Markdown file") {
@@ -1234,7 +1234,7 @@ private struct GeminiNotesPaneView: View {
                         .padding(.horizontal, 24)
                         .padding(.vertical, 20)
                         .contextMenu {
-                            Button("Speak with Kokoro") {
+                            Button("Speak selection") {
                                 Task { @MainActor in
                                     if case .text(let sel) = await SelectedTextGrabber.grabSelectedText() {
                                         NotificationCenter.default.post(name: .ooBriefSpeakText, object: sel)
@@ -1539,18 +1539,18 @@ struct PreferencesSheetView: View {
                     LabeledContent("Voice") {
                         HStack(spacing: 8) {
                             Picker("", selection: $viewModel.ttsVoice) {
-                                ForEach(KokoroVoicePreset.allCases) { v in
+                                ForEach(TTSVoicePreset.allCases) { v in
                                     Text(v.title).tag(v)
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: 190)
+                            .frame(width: 205)
 
                             Button((viewModel.isSpeaking || viewModel.isPreparingTTS) ? "Stop" : "Preview") {
                                 if viewModel.isSpeaking || viewModel.isPreparingTTS {
                                     viewModel.stopSpeaking()
                                 } else {
-                                    viewModel.speakText("Hi, this is \(viewModel.ttsVoice.shortName) running locally on your Mac.")
+                                    viewModel.speakText("Hi, this is \(viewModel.ttsVoice.shortName) speaking locally in crisp forty-four kilohertz studio audio.")
                                 }
                             }
                             .controlSize(.small)
@@ -1564,7 +1564,7 @@ struct PreferencesSheetView: View {
                     }
                 } header: {
                     HStack(spacing: 6) {
-                        Text("Read Aloud (Kokoro 82M)")
+                        Text("Read Aloud (Supertonic 44.1 kHz)")
                         Spacer()
                         Circle()
                             .fill(viewModel.isTTSWarmInRAM ? YapTheme.positive : YapTheme.ember)

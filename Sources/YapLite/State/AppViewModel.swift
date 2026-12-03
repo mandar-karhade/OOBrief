@@ -40,9 +40,9 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    @Published var ttsVoice: KokoroVoicePreset {
+    @Published var ttsVoice: TTSVoicePreset {
         didSet {
-            UserDefaults.standard.set(ttsVoice.rawValue, forKey: "oobrief.ttsVoice")
+            UserDefaults.standard.set(ttsVoice.rawValue, forKey: "oobrief.supertonicVoice")
         }
     }
 
@@ -218,7 +218,7 @@ final class AppViewModel: ObservableObject {
         self.pasteBehavior = PasteBehavior(rawValue: defaults.string(forKey: "yaplite.pasteBehavior") ?? "") ?? .saveOnly
         self.hotkeyPreset = HotkeyPreset(rawValue: defaults.string(forKey: "yaplite.hotkeyPreset") ?? "") ?? .optionSpace
         self.speakHotkeyPreset = SpeakHotkeyPreset(rawValue: defaults.string(forKey: "oobrief.speakHotkeyPreset") ?? "") ?? .optionS
-        self.ttsVoice = KokoroVoicePreset(rawValue: defaults.string(forKey: "oobrief.ttsVoice") ?? "") ?? .afHeart
+        self.ttsVoice = TTSVoicePreset(rawValue: defaults.string(forKey: "oobrief.supertonicVoice") ?? "") ?? .f2
         self.ttsSpeed = TTSSpeedChoice(rawValue: defaults.string(forKey: "oobrief.ttsSpeed") ?? "") ?? .x1_0
         self.mossPrecision = MossPrecisionChoice(rawValue: defaults.string(forKey: "yaplite.mossPrecision") ?? "") ?? .int5
         self.enableEchoCancellation = defaults.bool(forKey: "yaplite.enableAEC")
@@ -590,7 +590,7 @@ final class AppViewModel: ObservableObject {
         isSpeaking = false
         ttsDownloadProgress = nil
         if !warm {
-            speakingPreviewText = "Loading Kokoro voice…"
+            speakingPreviewText = "Preparing studio voice…"
             pillController.update(viewModel: self)
         }
 

@@ -2,22 +2,18 @@ import AudioCommon
 import AVFoundation
 import CoreML
 import Foundation
-import KokoroTTS
 import NaturalLanguage
+import SupertonicTTS
 
-/// Serializes Kokoro-82M download + warmup into a single shared in-flight task.
-private actor KokoroModelStore {
-    private var loadedModel: KokoroTTSModel?
-    private var loadingTask: Task<KokoroTTSModel, Error>?
+/// Serializes Supertonic-3 44.1 kHz download + CoreML compilation + warmup into one shared task.
+private actor SupertonicModelStore {
+    private var loadedModel: SupertonicTTSModel?
+    private var loadingTask: Task<SupertonicTTSModel, Error>?
     private var progressSubscribers: [UUID: @Sendable (Double, String) -> Void] = [:]
-
-    var isWarm: Bool {
-        loadedModel != nil
-    }
 
     func ensureLoaded(
         onProgress: (@Sendable (Double, String) -> Void)? = nil
-    ) async throws -> KokoroTTSModel {
+    ) async throws -> SupertonicTTSModel {
         if let existing = loadedModel {
             return existing
         }
@@ -34,20 +30,46 @@ private actor KokoroModelStore {
             return try await inFlight.value
         }
 
-        let task = Task<KokoroTTSModel, Error> {
-            // `kokoro_5s.mlmodelc` requires `.cpuOnly` (Apple Silicon AMX/BNNS);
-            // `.all` and `.cpuAndGPU` fail Espresso/E5RT MIL compilation with error -14.
-            let model = try await KokoroTTSModel.fromPretrained(
-                modelId: KokoroTTSModel.defaultModelId,
-                voice: KokoroTTSModel.defaultVoice,
-                computeUnits: .cpuOnly,
-                warmUp: true
-            ) { fraction, status in
-                Task {
-                    await self.broadcastProgress(fraction, status)
+        let task = Task<SupertonicTTSModel, Error> {
+            // Try hardware-accelerated compute units first, falling back cleanly to `.cpuOnly`
+            // if any CoreML graph hits an ANE/GPU MIL plan error on the host macOS version.
+            let candidates: [MLComputeUnits] = [.all, .cpuAndGPU, .cpuOnly]
+            let useOffline = KokoroSpeechService.isModelCachedLocally
+            var lastError: Error?
+
+            for (attemptIdx, units) in candidates.enumerated() {
+                do {
+                    let model = try await SupertonicTTSModel.fromPretrained(
+                        modelId: SupertonicTTSModel.defaultModelId,
+                        offlineMode: useOffline,
+                        computeUnits: units
+                    ) { fraction, status in
+                        if attemptIdx == 0 {
+                            Task {
+                                self.broadcastProgress(fraction, status)
+                            }
+                        }
+                    }
+                    // Run a short warmup pass to verify prediction succeeds on these compute units
+                    // and pay CoreML's first-call setup upfront.
+                    let warmVoice = model.availableVoices.contains("F2") ? "F2" : model.defaultVoice
+                    _ = try model.synthesize(
+                        text: "Ready.",
+                        voice: warmVoice,
+                        language: "en",
+                        options: SupertonicOptions(totalStep: 8, speed: 1.05, seed: 42)
+                    )
+                    return model
+                } catch {
+                    lastError = error
                 }
             }
-            return model
+
+            throw lastError ?? NSError(
+                domain: "OOBriefTTS",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Failed to initialize Supertonic-3 voice engine."]
+            )
         }
         loadingTask = task
 
@@ -113,7 +135,11 @@ private actor ChunkBackpressureGate {
 }
 
 final class KokoroSpeechService: @unchecked Sendable {
-    private let modelStore = KokoroModelStore()
+    static let outputSampleRate: Double = 44_100.0
+    /// 12 flow-matching ODE steps = Supertonic's highest studio-quality setting.
+    static let studioQualitySteps: Int = 12
+
+    private let modelStore = SupertonicModelStore()
     private let stateLock = NSLock()
     private var isWarmCachedFlag: Bool = false
 
@@ -124,20 +150,22 @@ final class KokoroSpeechService: @unchecked Sendable {
     private var activeGenerationID: UUID = UUID()
 
     static var isModelCachedLocally: Bool {
-        guard let dir = try? HuggingFaceDownloader.getCacheDirectory(for: KokoroTTSModel.defaultModelId) else {
+        guard let dir = try? HuggingFaceDownloader.getCacheDirectory(for: SupertonicTTSModel.defaultModelId) else {
             return false
         }
         let fm = FileManager.default
-        let coreMLPath = dir.appendingPathComponent("kokoro_5s.mlmodelc").path
-        let vocabPath = dir.appendingPathComponent("vocab_index.json").path
-        return fm.fileExists(atPath: coreMLPath) && fm.fileExists(atPath: vocabPath)
+        let hasGraphs = fm.fileExists(atPath: dir.appendingPathComponent("Vocoder.mlpackage").path)
+            || fm.fileExists(atPath: dir.appendingPathComponent("compiled/Vocoder.mlmodelc").path)
+        let hasIndexer = fm.fileExists(atPath: dir.appendingPathComponent("unicode_indexer.json").path)
+        let hasVoice = fm.fileExists(atPath: dir.appendingPathComponent("voice_styles/F2.json").path)
+        return hasGraphs && hasIndexer && hasVoice
     }
 
     var isWarmInRAM: Bool {
         stateLock.withLock { isWarmCachedFlag }
     }
 
-    /// Downloads (if needed) and warms up Kokoro-82M silently on app launch so speech is instant.
+    /// Downloads, compiles `.mlpackage` -> `.mlmodelc`, and warms up Supertonic-3 silently on launch.
     func preloadSilently(onReady: (@MainActor () -> Void)? = nil) {
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
@@ -148,9 +176,32 @@ final class KokoroSpeechService: @unchecked Sendable {
                     await onReady()
                 }
             } catch {
-                // Silent background warmup failure will surface if user explicitly invokes speech
+                // Surfaced if user explicitly invokes speech
             }
         }
+    }
+
+    /// Used by `--tts-selftest` to verify model download, CoreML compilation, voices, and RTFx.
+    func runSelfTest() async throws -> String {
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let model = try await modelStore.ensureLoaded()
+        let loadMs = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+        let voices = model.availableVoices.joined(separator: ", ")
+
+        let t1 = CFAbsoluteTimeGetCurrent()
+        let testVoice = model.availableVoices.contains("F2") ? "F2" : model.defaultVoice
+        let pcm = try model.synthesize(
+            text: "OO Brief reads any selected text locally in crisp forty-four kilohertz studio audio.",
+            voice: testVoice,
+            language: "en",
+            options: SupertonicOptions(totalStep: Self.studioQualitySteps, speed: 1.05, seed: 7)
+        )
+        let synthMs = Int((CFAbsoluteTimeGetCurrent() - t1) * 1000)
+        let audioSec = Double(pcm.count) / Self.outputSampleRate
+        return String(
+            format: "Supertonic-3 OK | voices=[%@] | load=%dms | synth=%.2fs audio in %dms (%.1fx realtime)",
+            voices, loadMs, audioSec, synthMs, audioSec / max(Double(synthMs) / 1000.0, 0.001)
+        )
     }
 
     func stop() {
@@ -177,7 +228,7 @@ final class KokoroSpeechService: @unchecked Sendable {
 
     func speak(
         rawText: String,
-        voice: KokoroVoicePreset,
+        voice: TTSVoicePreset,
         speed: TTSSpeedChoice,
         onPreparing: @escaping @MainActor (Double?, String) -> Void,
         onSpeakingChunk: @escaping @MainActor (String) -> Void,
@@ -207,21 +258,20 @@ final class KokoroSpeechService: @unchecked Sendable {
             do {
                 if !alreadyWarm {
                     let needsDownload = !Self.isModelCachedLocally
-                    await onPreparing(needsDownload ? 0.0 : nil, needsDownload ? "Downloading Kokoro voice…" : "Loading Kokoro voice…")
+                    await onPreparing(needsDownload ? 0.0 : nil, needsDownload ? "Downloading studio voices…" : "Preparing studio voice…")
                 }
 
                 let model = try await self.modelStore.ensureLoaded { fraction, _ in
                     Task { @MainActor in
-                        onPreparing(fraction, "Downloading Kokoro voice…")
+                        onPreparing(fraction, "Downloading studio voices…")
                     }
                 }
                 self.stateLock.withLock { self.isWarmCachedFlag = true }
 
                 guard self.isCurrentGeneration(genID), !Task.isCancelled else { return }
 
-                let sampleRate = Double(KokoroTTSModel.outputSampleRate)
-                guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
-                    await onError("Unable to initialize 24 kHz audio output.")
+                guard let format = AVAudioFormat(standardFormatWithSampleRate: Self.outputSampleRate, channels: 1) else {
+                    await onError("Unable to initialize 44.1 kHz audio output.")
                     return
                 }
 
@@ -241,8 +291,9 @@ final class KokoroSpeechService: @unchecked Sendable {
 
                 let voiceID = model.availableVoices.contains(voice.rawValue)
                     ? voice.rawValue
-                    : KokoroTTSModel.defaultVoice
-                let speedVal = speed.floatValue
+                    : model.defaultVoice
+                // Supertonic's natural baseline rate is ~1.05; scale smoothly with user speed choice.
+                let effectiveSpeed = speed.floatValue * 1.03
 
                 var scheduledCount = 0
                 let completionGroup = DispatchGroup()
@@ -259,7 +310,11 @@ final class KokoroSpeechService: @unchecked Sendable {
                         text: sentence,
                         voice: voiceID,
                         language: "en",
-                        speed: speedVal
+                        options: SupertonicOptions(
+                            totalStep: Self.studioQualitySteps,
+                            speed: effectiveSpeed,
+                            seed: 0
+                        )
                     )
 
                     guard self.isCurrentGeneration(genID), !Task.isCancelled, !samples.isEmpty else {
