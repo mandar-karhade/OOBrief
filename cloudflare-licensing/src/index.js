@@ -126,12 +126,39 @@ export default {
       `;
       const textBody = `Activate your YapLite Free Pass (1-hr x 50 meetings/mo):\n\n${magicLink}\n\nOr paste this serial into YapLite -> Preferences -> License:\n${serialKey}`;
 
-      // Prefer native Cloudflare Email Service binding (`env.EMAIL`) when configured; fall back to Resend
-      if (env.EMAIL && typeof env.EMAIL.send === "function") {
+      // Native Cloudflare Email Sending REST API (`CLOUDFLARE_EMAIL_API_TOKEN`) or Worker `env.EMAIL` binding
+      if (env.CLOUDFLARE_EMAIL_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID) {
+        const senderEmail = (env.AUTH_EMAIL_FROM || env.FROM_EMAIL || "noreply@onlyoffline.org").replace(/^.*<([^>]+)>.*$/, "$1");
+        const emailRes = await fetch(
+          `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID.trim())}/email/sending/send`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${env.CLOUDFLARE_EMAIL_API_TOKEN.trim()}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              to: { address: email },
+              from: { address: senderEmail.trim(), name: "OnlyOffline" },
+              subject: subjectLine,
+              text: textBody,
+              html: htmlBody,
+            }),
+            redirect: "error",
+            signal: AbortSignal.timeout(15000),
+          }
+        );
+        const cfBody = await emailRes.json().catch(() => null);
+        const r = cfBody?.result;
+        const hasRecip = (v) => Array.isArray(v) && v.includes(email);
+        if (!emailRes.ok || cfBody?.success !== true || hasRecip(r?.permanent_bounces) || !(hasRecip(r?.delivered) || hasRecip(r?.queued))) {
+          return jsonResponse({ error: "Cloudflare Email Sending did not accept the email." }, 502);
+        }
+      } else if (env.EMAIL && typeof env.EMAIL.send === "function") {
         try {
-          const senderEmail = (env.FROM_EMAIL || "noreply@yaplite.app").replace(/^.*<([^>]+)>.*$/, "$1");
+          const senderEmail = (env.FROM_EMAIL || "noreply@onlyoffline.org").replace(/^.*<([^>]+)>.*$/, "$1");
           await env.EMAIL.send({
-            from: { email: senderEmail, name: "YapLite" },
+            from: { email: senderEmail, name: "OnlyOffline" },
             to: email,
             subject: subjectLine,
             html: htmlBody,
@@ -140,26 +167,8 @@ export default {
         } catch (e) {
           return jsonResponse({ error: `Cloudflare Email failed: ${e.message || "send error"}` }, 502);
         }
-      } else if (env.RESEND_API_KEY) {
-        const emailRes = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${env.RESEND_API_KEY}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: env.FROM_EMAIL || "YapLite <noreply@yaplite.app>",
-            to: [email],
-            subject: subjectLine,
-            html: htmlBody,
-            text: textBody,
-          }),
-        });
-        if (!emailRes.ok) {
-          return jsonResponse({ error: "Could not send verification email. Try again shortly." }, 502);
-        }
       } else {
-        return jsonResponse({ error: "Email delivery (Cloudflare EMAIL binding or RESEND_API_KEY) is not configured yet." }, 500);
+        return jsonResponse({ error: "Email delivery (CLOUDFLARE_EMAIL_API_TOKEN or Cloudflare EMAIL binding) is not configured yet." }, 500);
       }
 
       return jsonResponse({

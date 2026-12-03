@@ -22,11 +22,10 @@ wrangler login
 wrangler d1 create onlyoffline-db
 wrangler d1 execute onlyoffline-db --remote --file=./website/schema.sql
 
-# 3. Upload Ed25519 signing key + Stripe secret to the `onlyoffline` Pages project
+# 3. Upload Ed25519 signing key + Stripe secret + Cloudflare Email Sending token
 cat /Volumes/work2T/workspaces/myyap/.yaplite-signing-key.secret | wrangler pages secret put YAPLITE_SIGNING_PRIVATE_KEY --project-name=onlyoffline
 wrangler pages secret put STRIPE_SECRET_KEY --project-name=onlyoffline
-# Optional fallback if not using Cloudflare Email Service binding (`env.EMAIL`):
-# wrangler pages secret put RESEND_API_KEY --project-name=onlyoffline
+wrangler pages secret put CLOUDFLARE_EMAIL_API_TOKEN --project-name=onlyoffline
 
 # 4. Bind D1 (`DB` -> `onlyoffline-db`) in Cloudflare Dashboard -> Workers & Pages -> onlyoffline -> Settings -> Bindings, then deploy:
 ./website/deploy.sh
