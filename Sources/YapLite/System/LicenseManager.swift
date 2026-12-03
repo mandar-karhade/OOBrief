@@ -102,9 +102,9 @@ enum LicenseManager {
     /// Ed25519 public key corresponding to `.yaplite-signing-key.secret`.
     static let publicKeyBase64 = "Bn66mLiHCNWfnWBq0J6r0eBamGCmuDclyQrkDkm7/Ck="
 
-    /// Base URL of the OnlyOffline licensing portal (`onlyoffline.org`).
-    static let licensingPortalBaseURL = URL(string: "https://onlyoffline.org")!
-    static let purchasePortalURL = URL(string: "https://onlyoffline.org/oobrief/#pricing")!
+    /// Base URL of the OnlyOffline licensing portal (`www.onlyoffline.org` avoids 301 POST->GET redirect).
+    static let licensingPortalBaseURL = URL(string: "https://www.onlyoffline.org")!
+    static let purchasePortalURL = URL(string: "https://www.onlyoffline.org/oobrief/#pricing")!
 
     private static let storedKeyDefaultsKey = "yaplite.licenseKey"
     private static let meetingTimestampsDefaultsKey = "yaplite.completedMeetingTimestamps"

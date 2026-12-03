@@ -144,40 +144,30 @@ enum HotkeyPreset: String, CaseIterable, Codable, Identifiable {
 
 enum NotesCLIProvider: String, CaseIterable, Codable, Identifiable {
     case antigravity = "agy"
-    case claude = "claude"
     case codex = "codex"
-    case gemini = "gemini"
-    case ollama = "ollama"
+    case claude = "claude"
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .antigravity:
-            return "Antigravity (agy)"
-        case .claude:
-            return "Claude Subscription (claude)"
+            return "Google Gemini / Antigravity (agy)"
         case .codex:
             return "OpenAI Codex Subscription (codex)"
-        case .gemini:
-            return "Google Gemini Subscription (gemini)"
-        case .ollama:
-            return "Ollama Local Models (100% Offline)"
+        case .claude:
+            return "Claude Subscription (claude)"
         }
     }
 
     var shortName: String {
         switch self {
         case .antigravity:
-            return "Antigravity"
-        case .claude:
-            return "Claude"
+            return "Gemini"
         case .codex:
             return "Codex"
-        case .gemini:
-            return "Gemini"
-        case .ollama:
-            return "Ollama"
+        case .claude:
+            return "Claude"
         }
     }
 }

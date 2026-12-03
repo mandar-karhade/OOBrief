@@ -1,6 +1,6 @@
 cask "oobrief" do
   version "1.0.0"
-  sha256 "db12be9be9405add2b6a8328e08d294eb4ed3b665e3403a5e0ccd36059daf997"
+  sha256 "7de954b0ea344611d660c2247626d08cc54664fa19704a501e058d5e6aef7cae"
 
   url "https://github.com/mandar-karhade/OOBrief/releases/download/v#{version}/OOBrief-#{version}-arm64.dmg"
   name "OO Brief"

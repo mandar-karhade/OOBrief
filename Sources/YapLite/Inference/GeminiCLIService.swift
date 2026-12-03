@@ -235,10 +235,6 @@ enum GeminiCLIService {
                 hint = "Install Claude Code (`brew install --cask claude-code` or `npm i -g @anthropic-ai/claude-code`) and run `claude` once to sign in."
             case .codex:
                 hint = "Install OpenAI Codex CLI (`brew install codex` or `npm i -g @openai/codex`) and run `codex` once to sign in."
-            case .gemini:
-                hint = "Install `gemini` CLI in `/opt/homebrew/bin` or `~/.local/bin`."
-            case .ollama:
-                hint = "Install Ollama (`brew install ollama`) and pull a model (e.g. `ollama pull qwen2.5:7b`)."
             }
             throw GeminiCLIError.binaryNotFound(provider: provider, hint: hint)
         }
@@ -308,19 +304,6 @@ enum GeminiCLIService {
                 args.append(instruction)
                 process.arguments = args
                 stdinPayload = payload
-
-            case .gemini:
-                var args = ["--skip-trust", "-o", "text", "-p", instruction]
-                if !trimmedModel.isEmpty {
-                    args.insert(contentsOf: ["-m", trimmedModel], at: 1)
-                }
-                process.arguments = args
-                stdinPayload = payload
-
-            case .ollama:
-                let ollamaModel = trimmedModel.isEmpty ? "qwen2.5:7b" : trimmedModel
-                process.arguments = ["run", ollamaModel]
-                stdinPayload = "\(instruction)\n\n\(payload)"
             }
 
             var env = ProcessInfo.processInfo.environment

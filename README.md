@@ -7,7 +7,7 @@ Part of the [**OnlyOffline**](https://onlyoffline.org/oobrief) suite (`OO Profes
 3. **Global Shortcut (`⌥ Space`)**: Trigger recording from anywhere on macOS:
    - **Hold & release** (`≥ 0.45s`) for quick voice notes
    - **Quick tap** to latch recording for longer meetings/calls, then tap again to finish and save straight into **OO Brief Studio**.
-4. **Show, Don't Prompt + Existing AI Subscriptions**: Switch between built-in output formats (*Meeting Notes*, *Clean Prose*, *Follow-Up Email*, *Technical Spec*) per recording without losing previous outputs, or paste one example of notes you like to create a reusable template powered by your existing **Gemini**, **OpenAI Codex**, or **Claude** subscription (or 100% offline with local **Ollama** models).
+4. **Show, Don't Prompt + Existing AI Subscriptions**: Switch between built-in output formats (*Meeting Notes*, *Clean Prose*, *Follow-Up Email*, *Technical Spec*) per recording without losing previous outputs, or paste one example of notes you like to create a reusable template powered by your existing **Gemini** (`agy`), **OpenAI Codex** (`codex`), or **Claude** (`claude`) subscription.
 
 ## Build & Run
 
@@ -28,7 +28,7 @@ open dist/OOBrief.app
 
 - **Starter (`$0`, No Email / No Account):** Record locally up to **30 minutes per meeting**, **2 meetings/week** (`10/month`).
 - **Free Account (`$0`, Email Link):** Enter your email once in *Preferences → License* (or at `onlyoffline.org/oobrief`) to unlock **1-hour meetings × 50 meetings/month**.
-- **Lifetime Pro (`$12 + tax` Early Supporter, One-Time):** Unlocks **unlimited meeting length**, **unlimited meetings**, and **custom AI briefs & learned templates** with your existing Gemini, Codex, or Claude subscription (plus local offline models).
+- **Lifetime Pro (`$12 + tax` Early Supporter, One-Time):** Unlocks **unlimited meeting length**, **unlimited meetings**, and **custom AI briefs & learned templates** with your existing Gemini, Codex, or Claude subscription.
 
 ## Storage, Privacy & 10+ Hour Recording Support
 
