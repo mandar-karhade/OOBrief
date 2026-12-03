@@ -144,6 +144,7 @@ struct TranscriptStudioView: View {
                             isCompact: isCompact,
                             isPlaying: viewModel.playingSessionID == session.id,
                             isSummarizing: viewModel.summarizingSessionIDs.contains(session.id),
+                            canRunAI: viewModel.canRunAIFeatures,
                             providerShortName: viewModel.notesCLIProvider.shortName,
                             onSelectRow: {
                                 withAnimation(.easeOut(duration: 0.18)) {
@@ -164,7 +165,7 @@ struct TranscriptStudioView: View {
                                     viewModel.selectedSessionID = session.id
                                     detailTab = .notes
                                 }
-                                if session.geminiNotes == nil {
+                                if session.geminiNotes == nil && viewModel.canRunAIFeatures {
                                     viewModel.generateGeminiNotes(for: session.id)
                                 }
                             },
@@ -256,18 +257,23 @@ struct TranscriptStudioView: View {
                 if detailTab == .notes {
                     let activePrompt = viewModel.activePrompt(for: session)
                     let activeOutput = session.output(for: activePrompt.id, defaultPromptID: viewModel.defaultPromptID)
+                    let allowsPrompts = viewModel.activePlanTier.allowsCustomPrompts
+                    let canRunAI = viewModel.canRunAIFeatures
 
                     // Focusless Prompt Template Picker
                     Button {
+                        guard viewModel.ensureCustomPromptsAllowedOrReport() else { return }
                         presentNativePromptMenu(
                             session: session,
                             templates: viewModel.promptTemplates,
                             activePromptID: activePrompt.id,
                             defaultPromptID: viewModel.defaultPromptID,
+                            canRunAI: canRunAI,
                             onSelectPrompt: { chosenID in
                                 viewModel.selectPrompt(for: session.id, promptID: chosenID)
                             },
                             onCreateFromExample: {
+                                guard viewModel.ensureAICLIAllowedOrReport() else { return }
                                 let created = viewModel.createCustomPrompt(name: "Custom Format", prompt: "")
                                 viewModel.selectPrompt(for: session.id, promptID: created.id)
                                 viewModel.preferencesSelectedTab = 1
@@ -283,6 +289,11 @@ struct TranscriptStudioView: View {
                         )
                     } label: {
                         HStack(spacing: 6) {
+                            if !allowsPrompts {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(YapTheme.inkMuted)
+                            }
                             Text(activePrompt.name)
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
@@ -290,7 +301,7 @@ struct TranscriptStudioView: View {
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(YapTheme.inkMuted)
                         }
-                        .foregroundStyle(YapTheme.inkPrimary)
+                        .foregroundStyle(allowsPrompts ? YapTheme.inkPrimary : YapTheme.inkMuted)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
                         .background(
@@ -304,35 +315,62 @@ struct TranscriptStudioView: View {
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
+                    .help(allowsPrompts ? "Choose prompt template" : "Free Account unlocks custom prompt management")
 
-                    Button {
-                        viewModel.generateGeminiNotes(for: session.id, promptID: activePrompt.id)
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isSummarizing {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Image(systemName: activeOutput == nil ? "play.fill" : "arrow.clockwise")
-                                    .font(.system(size: 10.5, weight: .medium))
+                    if canRunAI {
+                        Button {
+                            viewModel.generateGeminiNotes(for: session.id, promptID: activePrompt.id)
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isSummarizing {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: activeOutput == nil ? "play.fill" : "arrow.clockwise")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                }
+                                Text(activeOutput == nil ? "Generate" : "Regenerate")
+                                    .font(.system(size: 12, weight: .medium))
                             }
-                            Text(activeOutput == nil ? "Generate" : "Regenerate")
-                                .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(YapTheme.inkPrimary)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(YapTheme.card)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                            )
                         }
-                        .foregroundStyle(YapTheme.inkPrimary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(YapTheme.card)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
-                        )
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .disabled(isSummarizing || session.plainText.isEmpty)
+                    } else {
+                        Button {
+                            viewModel.openLicensePreferences()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 9.5))
+                                Text("Unlock Pro")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .foregroundStyle(YapTheme.ember)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(YapTheme.ember.opacity(0.10))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(YapTheme.ember.opacity(0.35), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .disabled(isSummarizing || session.plainText.isEmpty)
                 }
 
                 // Compact Copy Button (uses native NSMenu so AppKit never draws an NSPopUpButton focus ring)
@@ -340,6 +378,7 @@ struct TranscriptStudioView: View {
                     presentNativeExportMenu(
                         session: session,
                         providerShortName: viewModel.notesCLIProvider.shortName,
+                        canRunAI: viewModel.canRunAIFeatures,
                         includeRowManagementActions: false,
                         onCopyFeedback: { showCopiedBadge($0) },
                         onRegenerateAI: { viewModel.generateGeminiNotes(for: session.id) },
@@ -389,15 +428,25 @@ struct TranscriptStudioView: View {
                     displayedOutput: activeOutput,
                     providerName: viewModel.notesCLIProvider.shortName,
                     isSummarizing: isSummarizing,
+                    tier: viewModel.activePlanTier,
                     onGenerate: {
                         viewModel.generateGeminiNotes(for: session.id, promptID: activePrompt.id)
                     },
                     onCreateFromExample: {
+                        guard viewModel.ensureAICLIAllowedOrReport() else { return }
                         let created = viewModel.createCustomPrompt(name: "Custom Format", prompt: "")
                         viewModel.selectPrompt(for: session.id, promptID: created.id)
                         viewModel.preferencesSelectedTab = 1
                         viewModel.expandExampleBuilderInPreferences = true
                         viewModel.isShowingPreferences = true
+                    },
+                    onCopyPromptWithTranscript: {
+                        let combined = "\(activePrompt.prompt.trimmingCharacters(in: .whitespacesAndNewlines))\n\n---\n\n\(session.formattedTranscript(includeTimestamps: true))"
+                        AutoPasteService.copyToClipboard(combined)
+                        showCopiedBadge("Copied prompt + transcript")
+                    },
+                    onUnlockLicense: {
+                        viewModel.openLicensePreferences()
                     }
                 )
             }
@@ -683,6 +732,7 @@ private struct SessionTableRowView: View {
     let isCompact: Bool
     let isPlaying: Bool
     let isSummarizing: Bool
+    let canRunAI: Bool
     let providerShortName: String
     let onSelectRow: () -> Void
     let onTogglePlay: () -> Void
@@ -790,6 +840,7 @@ private struct SessionTableRowView: View {
             presentNativeExportMenu(
                 session: session,
                 providerShortName: providerShortName,
+                canRunAI: canRunAI,
                 includeRowManagementActions: true,
                 onCopyFeedback: onCopyFeedback,
                 onRegenerateAI: onRegenerateAI,
@@ -839,8 +890,8 @@ private struct SessionTableRowView: View {
                         .controlSize(.mini)
                         .frame(width: 24, height: 24)
                 } else {
-                    Image(systemName: "doc.text")
-                        .font(.system(size: 12.5, weight: .regular))
+                    Image(systemName: (!hasNotes && !canRunAI) ? "lock" : "doc.text")
+                        .font(.system(size: (!hasNotes && !canRunAI) ? 11.5 : 12.5, weight: .regular))
                         .foregroundStyle(hasNotes ? YapTheme.inkPrimary : YapTheme.inkMuted)
                         .frame(width: 24, height: 24)
 
@@ -856,7 +907,7 @@ private struct SessionTableRowView: View {
         .buttonStyle(.plain)
         .focusEffectDisabled()
         .disabled(isSummarizing || session.plainText.isEmpty)
-        .help(hasNotes ? "Open notes" : "Summarize with \(providerShortName)")
+        .help(hasNotes ? "Open notes" : (canRunAI ? "Summarize with \(providerShortName)" : "Notes (Lifetime Pro)"))
     }
 
     @ViewBuilder
@@ -888,9 +939,14 @@ private struct SessionTableRowView: View {
         Button("Export Markdown file") {
             onExportMarkdown()
         }
-        Button(session.geminiNotes == nil ? "Summarize with \(providerShortName)" : "Regenerate notes") {
+        Button(
+            session.geminiNotes == nil
+                ? (canRunAI ? "Summarize with \(providerShortName)" : "Summarize with \(providerShortName) (Pro)")
+                : (canRunAI ? "Regenerate notes" : "Regenerate notes (Pro)")
+        ) {
             onRegenerateAI()
         }
+        .disabled(!canRunAI)
         if session.audioFileName != nil {
             Button("Reveal audio file in Finder") {
                 onRevealFinder()
@@ -935,6 +991,7 @@ private final class ClosureMenuActionTarget: NSObject {
 private func presentNativeExportMenu(
     session: RecordingSession,
     providerShortName: String,
+    canRunAI: Bool,
     includeRowManagementActions: Bool,
     onCopyFeedback: @escaping (String) -> Void,
     onRegenerateAI: @escaping () -> Void,
@@ -982,9 +1039,10 @@ private func presentNativeExportMenu(
     })
 
     if includeRowManagementActions {
-        menu.addItem(target.makeItem(
-            title: session.geminiNotes == nil ? "Summarize with \(providerShortName)" : "Regenerate notes"
-        ) {
+        let aiTitle = session.geminiNotes == nil
+            ? (canRunAI ? "Summarize with \(providerShortName)" : "Summarize with \(providerShortName) (Pro)")
+            : (canRunAI ? "Regenerate notes" : "Regenerate notes (Pro)")
+        menu.addItem(target.makeItem(title: aiTitle, enabled: canRunAI) {
             onRegenerateAI()
         })
 
@@ -1010,6 +1068,7 @@ private func presentNativePromptMenu(
     templates: [PromptTemplate],
     activePromptID: String,
     defaultPromptID: String,
+    canRunAI: Bool,
     onSelectPrompt: @escaping (String) -> Void,
     onCreateFromExample: @escaping () -> Void,
     onManagePrompts: @escaping () -> Void
@@ -1033,7 +1092,10 @@ private func presentNativePromptMenu(
 
     menu.addItem(.separator())
 
-    menu.addItem(target.makeItem(title: "New prompt from example…") {
+    menu.addItem(target.makeItem(
+        title: canRunAI ? "New prompt from example…" : "New prompt from example… (Pro)",
+        enabled: canRunAI
+    ) {
         onCreateFromExample()
     })
     menu.addItem(target.makeItem(title: "Manage prompts…") {
@@ -1082,8 +1144,11 @@ private struct GeminiNotesPaneView: View {
     let displayedOutput: String?
     let providerName: String
     let isSummarizing: Bool
+    let tier: PlanTier
     let onGenerate: () -> Void
     let onCreateFromExample: () -> Void
+    let onCopyPromptWithTranscript: () -> Void
+    let onUnlockLicense: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1093,9 +1158,6 @@ private struct GeminiNotesPaneView: View {
                     Text("Running \"\(promptName)\" via \(providerName)")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(YapTheme.inkPrimary)
-                    Text("Transforming diarized transcript using your prompt template")
-                        .font(.system(size: 12))
-                        .foregroundStyle(YapTheme.inkMuted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let notes = displayedOutput, !notes.isEmpty {
@@ -1104,7 +1166,7 @@ private struct GeminiNotesPaneView: View {
                         .padding(.horizontal, 24)
                         .padding(.vertical, 20)
                 }
-            } else {
+            } else if tier.allowsAICLI {
                 VStack(spacing: 12) {
                     Image(systemName: "doc.text")
                         .font(.system(size: 24, weight: .light))
@@ -1139,13 +1201,63 @@ private struct GeminiNotesPaneView: View {
                     Button {
                         onCreateFromExample()
                     } label: {
-                        Text("Create custom format from a good output example…")
+                        Text("Create format from example…")
                             .font(.system(size: 12, weight: .regular))
                             .foregroundStyle(YapTheme.inkMuted)
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 22, weight: .light))
+                        .foregroundStyle(YapTheme.inkMuted)
+                    Text("Works with your subscription on Lifetime Pro")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(YapTheme.inkPrimary)
+                    Text(
+                        tier.allowsCustomPrompts
+                            ? "Unlock Lifetime Pro to run Gemini, Codex, or Claude directly, or copy your template with this transcript."
+                            : "Register a Free Account for custom prompts, or unlock Lifetime Pro for Gemini, Codex, and Claude."
+                    )
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(YapTheme.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 360)
+
+                    Button {
+                        onUnlockLicense()
+                    } label: {
+                        Text(tier.allowsCustomPrompts ? "Unlock Lifetime Pro" : "View Plans")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(YapTheme.ember)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .padding(.top, 4)
+
+                    if tier.allowsCustomPrompts && !session.plainText.isEmpty {
+                        Button {
+                            onCopyPromptWithTranscript()
+                        } label: {
+                            Text("Copy \"\(promptName)\" + transcript")
+                                .font(.system(size: 12, weight: .regular))
+                                .foregroundStyle(YapTheme.inkSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .padding(.top, 2)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(24)
@@ -1285,8 +1397,27 @@ struct PreferencesSheetView: View {
     }
 
     private var generalSettingsTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let allowsSystem = viewModel.activePlanTier.allowsSystemAudio
+        return VStack(alignment: .leading, spacing: 12) {
             Form {
+                Picker("Audio source", selection: $viewModel.captureMode) {
+                    ForEach(CaptureSourceMode.allCases) { mode in
+                        let locked = mode.usesSystemAudio && !allowsSystem
+                        Text(locked ? "\(mode.title) (Free Account)" : mode.title)
+                            .tag(mode)
+                            .disabled(locked)
+                    }
+                }
+
+                if !allowsSystem {
+                    LabeledContent("System sound capture") {
+                        Button("Register Free") {
+                            viewModel.preferencesSelectedTab = 2
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
                 Picker("Global shortcut", selection: $viewModel.hotkeyPreset) {
                     ForEach(HotkeyPreset.allCases) { preset in
                         Text(preset.displayString).tag(preset)
@@ -1311,11 +1442,11 @@ struct PreferencesSheetView: View {
                     }
                 }
 
-                Toggle("Show floating recording pill", isOn: $viewModel.showFloatingHUD)
+                Toggle("Show recording pill", isOn: $viewModel.showFloatingHUD)
 
-                Toggle("Acoustic echo cancellation (for laptop speakers)", isOn: $viewModel.enableEchoCancellation)
+                Toggle("Echo cancellation", isOn: $viewModel.enableEchoCancellation)
 
-                Toggle("Check for app updates automatically (off = zero background network)", isOn: $viewModel.autoCheckUpdates)
+                Toggle("Automatic updates", isOn: $viewModel.autoCheckUpdates)
             }
             .formStyle(.grouped)
         }
@@ -1327,54 +1458,75 @@ struct PreferencesSheetView: View {
     }
 
     private var promptsAndCLISettingsTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Compact AI Provider Configuration Strip
+        let canManagePrompts = viewModel.activePlanTier.allowsCustomPrompts
+        let canRunAI = viewModel.activePlanTier.allowsAICLI
+
+        return VStack(alignment: .leading, spacing: 10) {
+            // Compact AI Provider Configuration Strip (Lifetime Pro)
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    Text("AI subscription")
-                        .font(YapTheme.Font.cardTitle)
-                    Picker("", selection: $viewModel.notesCLIProvider) {
-                        ForEach(NotesCLIProvider.allCases) { p in
-                            Text(p.title).tag(p)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 260)
-
-                    Spacer()
-
-                    Text("Model")
-                        .font(YapTheme.Font.controlRegular)
-                        .foregroundStyle(.secondary)
-                    TextField("Default", text: $viewModel.geminiModelOverride)
-                        .textFieldStyle(.roundedBorder)
-                        .font(viewModel.geminiModelOverride.isEmpty ? YapTheme.Font.body : YapTheme.Font.mono)
-                        .frame(width: 140)
-                }
-
-                HStack(spacing: 8) {
-                    let cliPath = viewModel.resolvedNotesCLIPath
-                    Circle()
-                        .fill(cliPath != nil ? YapTheme.positive : YapTheme.danger)
-                        .frame(width: 7, height: 7)
-                    Text(cliPath != nil ? "Detected \(viewModel.notesCLIProvider.shortName): \(cliPath!)" : "\(viewModel.notesCLIProvider.shortName) CLI not found")
-                        .font(YapTheme.Font.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    if cliPath == nil && viewModel.notesCLIProvider == .antigravity {
-                        Button("Copy install command") {
-                            AutoPasteService.copyToClipboard(GeminiCLIService.agyInstallCommand)
+                if !canRunAI {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(YapTheme.ember)
+                        Text("Works with your subscription · Lifetime Pro")
+                            .font(YapTheme.Font.captionMedium)
+                            .foregroundStyle(YapTheme.inkSecondary)
+                        Spacer()
+                        Button("Unlock Pro") {
+                            viewModel.preferencesSelectedTab = 2
                         }
                         .controlSize(.mini)
                     }
-
-                    Spacer()
-
-                    Toggle("Auto-run default prompt ≥ 30s", isOn: $viewModel.autoGenerateGeminiNotes)
-                        .font(YapTheme.Font.controlRegular)
                 }
+
+                Group {
+                    HStack(spacing: 12) {
+                        Text("AI subscription")
+                            .font(YapTheme.Font.cardTitle)
+                        Picker("", selection: $viewModel.notesCLIProvider) {
+                            ForEach(NotesCLIProvider.allCases) { p in
+                                Text(p.title).tag(p)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 260)
+
+                        Spacer()
+
+                        Text("Model")
+                            .font(YapTheme.Font.controlRegular)
+                            .foregroundStyle(.secondary)
+                        TextField("Default", text: $viewModel.geminiModelOverride)
+                            .textFieldStyle(.roundedBorder)
+                            .font(viewModel.geminiModelOverride.isEmpty ? YapTheme.Font.body : YapTheme.Font.mono)
+                            .frame(width: 140)
+                    }
+
+                    HStack(spacing: 8) {
+                        let cliPath = viewModel.resolvedNotesCLIPath
+                        Circle()
+                            .fill(cliPath != nil ? YapTheme.positive : YapTheme.danger)
+                            .frame(width: 7, height: 7)
+                        Text(cliPath != nil ? "Ready" : "Not installed")
+                            .font(YapTheme.Font.caption)
+                            .foregroundStyle(.secondary)
+
+                        if cliPath == nil && viewModel.notesCLIProvider == .antigravity {
+                            Button("Copy install command") {
+                                AutoPasteService.copyToClipboard(GeminiCLIService.agyInstallCommand)
+                            }
+                            .controlSize(.mini)
+                        }
+
+                        Spacer()
+
+                        Toggle("Auto-run", isOn: $viewModel.autoGenerateGeminiNotes)
+                            .font(YapTheme.Font.controlRegular)
+                    }
+                }
+                .disabled(!canRunAI)
+                .opacity(canRunAI ? 1.0 : 0.45)
             }
             .padding(10)
             .background(
@@ -1382,12 +1534,34 @@ struct PreferencesSheetView: View {
                     .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
             )
 
+            if !canManagePrompts {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(YapTheme.inkMuted)
+                    Text("Custom prompt management · Free Account ($0)")
+                        .font(YapTheme.Font.captionMedium)
+                        .foregroundStyle(YapTheme.inkSecondary)
+                    Spacer()
+                    Button("Register Free") {
+                        viewModel.preferencesSelectedTab = 2
+                    }
+                    .controlSize(.mini)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                )
+            }
+
             // Split Prompt Library + Editor
             HStack(alignment: .top, spacing: 12) {
                 // Left Sidebar: Saved Prompts
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Prompt templates")
-                        .font(.system(size: 12, weight: .medium))
+                    Text("Templates")
+                        .font(YapTheme.Font.captionMedium)
                         .foregroundStyle(.secondary)
 
                     ScrollView {
@@ -1430,16 +1604,20 @@ struct PreferencesSheetView: View {
 
                     HStack(spacing: 6) {
                         Button {
+                            guard viewModel.ensureAICLIAllowedOrReport() else { return }
                             _ = viewModel.createCustomPrompt(name: "Custom Format", prompt: "")
                             exampleSampleText = ""
                             showExampleBuilder = true
                         } label: {
-                            Label("From Example", systemImage: "doc.badge.plus")
-                                .font(.system(size: 11.5, weight: .medium))
+                            Label("From Example", systemImage: canRunAI ? "doc.badge.plus" : "lock.fill")
+                                .font(YapTheme.Font.captionMedium)
                         }
                         .controlSize(.small)
+                        .disabled(!canRunAI)
+                        .help(canRunAI ? "Generate prompt from an example" : "Requires Lifetime Pro")
 
                         Button {
+                            guard viewModel.ensureCustomPromptsAllowedOrReport() else { return }
                             _ = viewModel.createCustomPrompt(
                                 name: "New Prompt",
                                 prompt: "Convert the provided transcript into structured Markdown notes:\n\n"
@@ -1447,10 +1625,11 @@ struct PreferencesSheetView: View {
                             showExampleBuilder = false
                         } label: {
                             Image(systemName: "plus")
-                                .font(.system(size: 11.5, weight: .medium))
+                                .font(YapTheme.Font.captionMedium)
                         }
                         .controlSize(.small)
-                        .help("Create blank prompt")
+                        .disabled(!canManagePrompts)
+                        .help(canManagePrompts ? "New prompt" : "Requires Free Account")
                     }
                 }
                 .frame(width: 196)
@@ -1468,28 +1647,32 @@ struct PreferencesSheetView: View {
                                     "Template name",
                                     text: Binding(
                                         get: { viewModel.promptTemplates[idx].name },
-                                        set: { viewModel.promptTemplates[idx].name = $0 }
+                                        set: { viewModel.updatePrompt(id: template.id, name: $0) }
                                     )
                                 )
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(size: 12.5, weight: .medium))
                                 .frame(maxWidth: 200)
+                                .disabled(!canManagePrompts)
                             }
 
                             Spacer()
 
-                            Button(showExampleBuilder ? "Hide example box" : "Build from example…") {
+                            Button(showExampleBuilder ? "Close" : "From example…") {
+                                guard viewModel.ensureAICLIAllowedOrReport() else { return }
                                 withAnimation(.easeOut(duration: 0.16)) {
                                     showExampleBuilder.toggle()
                                 }
                             }
                             .controlSize(.small)
+                            .disabled(!canRunAI)
 
                             if viewModel.defaultPromptID != template.id {
                                 Button("Set default") {
                                     viewModel.defaultPromptID = template.id
                                 }
                                 .controlSize(.small)
+                                .disabled(!canManagePrompts)
                             }
 
                             if template.isBuiltIn {
@@ -1497,19 +1680,21 @@ struct PreferencesSheetView: View {
                                     viewModel.resetBuiltInPrompt(id: template.id)
                                 }
                                 .controlSize(.small)
+                                .disabled(!canManagePrompts)
                             } else {
                                 Button("Delete", role: .destructive) {
                                     viewModel.deleteCustomPrompt(id: template.id)
                                 }
                                 .controlSize(.small)
+                                .disabled(!canManagePrompts)
                             }
                         }
 
-                        if showExampleBuilder {
+                        if showExampleBuilder && canRunAI {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
-                                    Text("Paste an example of a \"good output\" you want OO Brief to mimic")
-                                        .font(.system(size: 11.5, weight: .medium))
+                                    Text("Paste an example")
+                                        .font(YapTheme.Font.captionMedium)
                                     Spacer()
                                     Button {
                                         viewModel.generatePromptFromExample(
@@ -1524,9 +1709,9 @@ struct PreferencesSheetView: View {
                                         HStack(spacing: 6) {
                                             if viewModel.isSynthesizingPrompt {
                                                 ProgressView().controlSize(.mini)
-                                                Text("Generating prompt…")
+                                                Text("Generating…")
                                             } else {
-                                                Text("Generate prompt from example")
+                                                Text("Generate")
                                             }
                                         }
                                     }
@@ -1539,7 +1724,7 @@ struct PreferencesSheetView: View {
                                 }
 
                                 TextEditor(text: $exampleSampleText)
-                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .font(YapTheme.Font.mono)
                                     .frame(height: 110)
                                     .padding(6)
                                     .background(
@@ -1558,18 +1743,20 @@ struct PreferencesSheetView: View {
                             )
                         }
 
-                        Text("Prompt instructions (editable)")
-                            .font(.system(size: 11.5, weight: .medium))
+                        Text("Instructions")
+                            .font(YapTheme.Font.captionMedium)
                             .foregroundStyle(.secondary)
 
                         TextEditor(
                             text: Binding(
                                 get: { viewModel.promptTemplates[idx].prompt },
-                                set: { viewModel.promptTemplates[idx].prompt = $0 }
+                                set: { viewModel.updatePrompt(id: template.id, prompt: $0) }
                             )
                         )
                         .font(.system(size: 11.5, design: .monospaced))
                         .padding(8)
+                        .disabled(!canManagePrompts)
+                        .opacity(canManagePrompts ? 1.0 : 0.55)
                         .background(
                             RoundedRectangle(cornerRadius: 8)
                                 .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
@@ -1637,24 +1824,44 @@ struct PreferencesSheetView: View {
             )
     }
 
-    private func aiChip(_ label: String, symbol: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol)
-                .font(.system(size: 9.5, weight: .medium))
-            Text(label)
-                .font(.system(size: 10.5, weight: .medium))
+    private enum BrandIconSVG {
+        static let gemini = makeTemplateImage(path: "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81")
+        static let codex = makeTemplateImage(path: "M22.282 9.821a6 6 0 0 0-.516-4.91a6.05 6.05 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a6 6 0 0 0-3.998 2.9a6.05 6.05 0 0 0 .743 7.097a5.98 5.98 0 0 0 .51 4.911a6.05 6.05 0 0 0 6.515 2.9A6 6 0 0 0 13.26 24a6.06 6.06 0 0 0 5.772-4.206a6 6 0 0 0 3.997-2.9a6.06 6.06 0 0 0-.747-7.073M13.26 22.43a4.48 4.48 0 0 1-2.876-1.04l.141-.081l4.779-2.758a.8.8 0 0 0 .392-.681v-6.737l2.02 1.168a.07.07 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494M3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085l4.783 2.759a.77.77 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646M2.34 7.896a4.5 4.5 0 0 1 2.366-1.973V11.6a.77.77 0 0 0 .388.677l5.815 3.354l-2.02 1.168a.08.08 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.08.08 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667m2.01-3.023l-.141-.085l-4.774-2.782a.78.78 0 0 0-.785 0L9.409 9.23V6.897a.07.07 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.8.8 0 0 0-.393.681zm1.097-2.365l2.602-1.5l2.607 1.5v2.999l-2.597 1.5l-2.607-1.5Z")
+        static let claude = makeTemplateImage(path: "m4.714 15.956l4.718-2.648l.079-.23l-.08-.128h-.23l-.79-.048l-2.695-.073l-2.337-.097l-2.265-.122l-.57-.121l-.535-.704l.055-.353l.48-.321l.685.06l1.518.104l2.277.157l1.651.098l2.447.255h.389l.054-.158l-.133-.097l-.103-.098l-2.356-1.596l-2.55-1.688l-1.336-.972l-.722-.491L2 6.223l-.158-1.008l.656-.722l.88.06l.224.061l.893.686l1.906 1.476l2.49 1.833l.364.304l.146-.104l.018-.072l-.164-.274l-1.354-2.446l-1.445-2.49l-.644-1.032l-.17-.619a3 3 0 0 1-.103-.729L6.287.133L6.7 0l.995.134l.42.364l.619 1.415L9.735 4.14l1.555 3.03l.455.898l.243.832l.09.255h.159V9.01l.127-1.706l.237-2.095l.23-2.695l.08-.76l.376-.91l.747-.492l.583.28l.48.685l-.067.444l-.286 1.851l-.558 2.903l-.365 1.942h.213l.243-.242l.983-1.306l1.652-2.064l.728-.82l.85-.904l.547-.431h1.032l.759 1.129l-.34 1.166l-1.063 1.347l-.88 1.142l-1.263 1.7l-.79 1.36l.074.11l.188-.02l2.853-.606l1.542-.28l1.84-.315l.832.388l.09.395l-.327.807l-1.967.486l-2.307.462l-3.436.813l-.043.03l.049.061l1.548.146l.662.036h1.62l3.018.225l.79.522l.473.638l-.08.485l-1.213.62l-1.64-.389l-3.825-.91l-1.31-.329h-.183v.11l1.093 1.068l2.003 1.81l2.508 2.33l.127.578l-.321.455l-.34-.049l-2.204-1.657l-.85-.747l-1.925-1.62h-.127v.17l.443.649l2.343 3.521l.122 1.08l-.17.353l-.607.213l-.668-.122l-1.372-1.924l-1.415-2.168l-1.141-1.943l-.14.08l-.674 7.254l-.316.37l-.728.28l-.607-.461l-.322-.747l.322-1.476l.388-1.924l.316-1.53l.285-1.9l.17-.632l-.012-.042l-.14.018l-1.432 1.967l-2.18 2.945l-1.724 1.845l-.413.164l-.716-.37l.066-.662l.401-.589l2.386-3.036l1.439-1.882l.929-1.086l-.006-.158h-.055L4.138 18.56l-1.13.146l-.485-.456l.06-.746l.231-.243l1.907-1.312Z")
+
+        private static func makeTemplateImage(path: String) -> NSImage? {
+            let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'><path fill='black' d='\(path)'/></svg>"
+            guard let img = NSImage(data: Data(svg.utf8)) else { return nil }
+            img.isTemplate = true
+            return img
+        }
+    }
+
+    private func aiIconBadge(_ image: NSImage?, fallbackSymbol: String, tooltip: String) -> some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .renderingMode(.template)
+                    .scaledToFit()
+                    .frame(width: 13, height: 13)
+            } else {
+                Image(systemName: fallbackSymbol)
+                    .font(.system(size: 11, weight: .medium))
+            }
         }
         .foregroundStyle(YapTheme.inkPrimary)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
+        .frame(width: 26, height: 26)
         .background(
-            Capsule()
+            Circle()
                 .fill(YapTheme.deepSurface)
         )
         .overlay(
-            Capsule()
+            Circle()
                 .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
         )
+        .help(tooltip)
+        .accessibilityLabel(tooltip)
     }
 
     private var licenseSettingsTab: some View {
@@ -1693,7 +1900,7 @@ struct PreferencesSheetView: View {
 
                     Spacer(minLength: 8)
 
-                    Text("Used: \(viewModel.meetingsUsedThisWeek)/2 wk · \(viewModel.meetingsUsedThisMonth)/10 mo")
+                    Text("Used: \(viewModel.meetingsUsedThisWeek)/2 this week")
                         .font(YapTheme.Font.caption)
                         .foregroundStyle(YapTheme.inkMuted)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -1739,7 +1946,8 @@ struct PreferencesSheetView: View {
                     VStack(alignment: .leading, spacing: 7) {
                         vaultCheckBullet("**1 hour** per meeting")
                         vaultCheckBullet("**50 meetings / month**")
-                        vaultCheckBullet("100% local on your Mac")
+                        vaultCheckBullet("System sound capture")
+                        vaultCheckBullet("Custom prompt management")
                     }
 
                     Spacer(minLength: 8)
@@ -1849,16 +2057,16 @@ struct PreferencesSheetView: View {
                         .padding(.bottom, 2)
 
                     VStack(alignment: .leading, spacing: 7) {
-                        vaultCheckBullet("**Unlimited** meeting length")
+                        vaultCheckBullet("**Everything in Free +**")
                         vaultCheckBullet("**Unlimited** meetings")
-                        vaultCheckBullet("**Custom meeting templates**")
-                        vaultCheckBullet("**Works with your subscription:**")
-                        HStack(spacing: 5) {
-                            aiChip("Gemini", symbol: "sparkles")
-                            aiChip("Codex", symbol: "cpu")
-                            aiChip("Claude", symbol: "sun.max")
+                        vaultCheckBullet("**Unlimited** time")
+                        vaultCheckBullet("Works with your subscription")
+                        HStack(spacing: 6) {
+                            aiIconBadge(BrandIconSVG.gemini, fallbackSymbol: "sparkles", tooltip: "Gemini")
+                            aiIconBadge(BrandIconSVG.codex, fallbackSymbol: "cpu", tooltip: "Codex")
+                            aiIconBadge(BrandIconSVG.claude, fallbackSymbol: "sun.max", tooltip: "Claude")
                         }
-                        .padding(.leading, 16)
+                        .padding(.leading, 18)
                     }
 
                     Spacer(minLength: 8)

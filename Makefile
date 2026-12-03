@@ -7,12 +7,13 @@ dmg: app
 	bash ./scripts/package_dmg.sh
 
 notarize:
-	@ID="$${DEVELOPER_ID:-$$(security find-identity -v -p codesigning | awk -F'\"' '/Developer ID Application:/ {print $$2; exit}')}"; \
+	@set -e; \
+	ID="$${DEVELOPER_ID:-$$(security find-identity -v -p codesigning | awk -F'\"' '/Developer ID Application:/ {print $$2; exit}')}"; \
 	if [[ -z "$$ID" ]]; then \
 		echo "Error: No 'Developer ID Application' certificate found in Keychain."; \
 		exit 1; \
 	fi; \
-	DEVELOPER_ID="$$ID" bash ./scripts/package_app.sh release; \
+	DEVELOPER_ID="$$ID" bash ./scripts/package_app.sh release && \
 	DEVELOPER_ID="$$ID" NOTARY_PROFILE="$${NOTARY_PROFILE:-yaplite-notary}" bash ./scripts/package_dmg.sh
 
 icon:

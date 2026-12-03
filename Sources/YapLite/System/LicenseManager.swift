@@ -76,13 +76,19 @@ enum PlanTier: String, Codable, Equatable {
 
     var monthlyMeetingLimit: Int? {
         switch self {
-        case .starter:
-            return 10
+        case .starter, .lifetimePro:
+            return nil
         case .freeAccount:
             return 50
-        case .lifetimePro:
-            return nil
         }
+    }
+
+    var allowsSystemAudio: Bool {
+        self != .starter
+    }
+
+    var allowsCustomPrompts: Bool {
+        self != .starter
     }
 
     var allowsAICLI: Bool {
@@ -243,7 +249,7 @@ enum LicenseManager {
             let weekUsed = meetingsUsedThisWeek(now: now)
             if weekUsed >= weekMax {
                 return .blockedReason(
-                    "Starter limit reached (\(weekUsed)/\(weekMax) meetings this week). Register your email in Preferences → License for 50 one-hour meetings/month free, or buy Lifetime Pro."
+                    "Starter limit reached (\(weekUsed)/\(weekMax) this week). Register your email free for 50 meetings/month, or unlock Lifetime Pro."
                 )
             }
         }
@@ -251,15 +257,9 @@ enum LicenseManager {
         if let monthMax = tier.monthlyMeetingLimit {
             let monthUsed = meetingsUsedThisMonth(now: now)
             if monthUsed >= monthMax {
-                if tier == .starter {
-                    return .blockedReason(
-                        "Starter monthly limit reached (\(monthUsed)/\(monthMax) meetings). Register your email in Preferences → License for 50 meetings/month free, or buy Lifetime Pro."
-                    )
-                } else {
-                    return .blockedReason(
-                        "Free Account monthly limit reached (\(monthUsed)/\(monthMax) meetings this month). Upgrade to a one-time Lifetime Pro license for unlimited meetings & AI briefs."
-                    )
-                }
+                return .blockedReason(
+                    "Free Account limit reached (\(monthUsed)/\(monthMax) this month). Unlock Lifetime Pro for unlimited meetings."
+                )
             }
         }
 

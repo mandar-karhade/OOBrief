@@ -9,7 +9,13 @@ final class AppViewModel: ObservableObject {
     // MARK: - Persisted Preferences
 
     @Published var captureMode: CaptureSourceMode {
-        didSet { UserDefaults.standard.set(captureMode.rawValue, forKey: "yaplite.captureMode") }
+        didSet {
+            if captureMode.usesSystemAudio && !activePlanTier.allowsSystemAudio {
+                captureMode = .micOnly
+                return
+            }
+            UserDefaults.standard.set(captureMode.rawValue, forKey: "yaplite.captureMode")
+        }
     }
 
     @Published var audioStoragePolicy: AudioStoragePolicy {
@@ -51,7 +57,13 @@ final class AppViewModel: ObservableObject {
     }
 
     @Published var autoGenerateGeminiNotes: Bool {
-        didSet { UserDefaults.standard.set(autoGenerateGeminiNotes, forKey: "yaplite.autoGeminiNotes") }
+        didSet {
+            if autoGenerateGeminiNotes && !activePlanTier.allowsAICLI {
+                autoGenerateGeminiNotes = false
+                return
+            }
+            UserDefaults.standard.set(autoGenerateGeminiNotes, forKey: "yaplite.autoGeminiNotes")
+        }
     }
 
     @Published var geminiModelOverride: String {
@@ -63,7 +75,13 @@ final class AppViewModel: ObservableObject {
     }
 
     @Published var defaultPromptID: String {
-        didSet { UserDefaults.standard.set(defaultPromptID, forKey: "yaplite.defaultPromptID") }
+        didSet {
+            if !activePlanTier.allowsCustomPrompts && defaultPromptID != oldValue {
+                defaultPromptID = oldValue
+                return
+            }
+            UserDefaults.standard.set(defaultPromptID, forKey: "yaplite.defaultPromptID")
+        }
     }
 
     /// Defaults to OFF so OO Brief makes zero background network connections unless opted in.
@@ -160,7 +178,13 @@ final class AppViewModel: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        self.captureMode = CaptureSourceMode(rawValue: defaults.string(forKey: "yaplite.captureMode") ?? "") ?? .systemAndMic
+        let storedLicense = LicenseManager.loadStoredLicense()
+        let initialTier = storedLicense?.tier ?? .starter
+        if let savedMode = CaptureSourceMode(rawValue: defaults.string(forKey: "yaplite.captureMode") ?? "") {
+            self.captureMode = (!initialTier.allowsSystemAudio && savedMode.usesSystemAudio) ? .micOnly : savedMode
+        } else {
+            self.captureMode = initialTier.allowsSystemAudio ? .systemAndMic : .micOnly
+        }
         self.audioStoragePolicy = AudioStoragePolicy(rawValue: defaults.string(forKey: "yaplite.audioStoragePolicy") ?? "") ?? .compressedM4A
         self.pasteBehavior = PasteBehavior(rawValue: defaults.string(forKey: "yaplite.pasteBehavior") ?? "") ?? .saveOnly
         self.hotkeyPreset = HotkeyPreset(rawValue: defaults.string(forKey: "yaplite.hotkeyPreset") ?? "") ?? .optionSpace
@@ -179,7 +203,7 @@ final class AppViewModel: ObservableObject {
                 GeminiCLIService.resolveBinary(for: $0) != nil
             } ?? .antigravity
         }
-        self.autoGenerateGeminiNotes = defaults.bool(forKey: "yaplite.autoGeminiNotes")
+        self.autoGenerateGeminiNotes = initialTier.allowsAICLI && defaults.bool(forKey: "yaplite.autoGeminiNotes")
         self.geminiModelOverride = defaults.string(forKey: "yaplite.geminiModel") ?? ""
 
         var loadedTemplates: [PromptTemplate]
@@ -324,6 +348,12 @@ final class AppViewModel: ObservableObject {
     func activateLicense(input: String) throws -> VerifiedLicenseInfo {
         let info = try LicenseManager.activate(input: input)
         self.verifiedLicense = info
+        if info.tier.allowsSystemAudio && self.captureMode == .micOnly {
+            self.captureMode = .systemAndMic
+        }
+        if !info.tier.allowsAICLI {
+            self.autoGenerateGeminiNotes = false
+        }
         self.errorMessage = nil
         self.showTransientToast("\(info.tier.displayName) activated")
         return info
@@ -341,6 +371,12 @@ final class AppViewModel: ObservableObject {
                 await MainActor.run {
                     self.isActivatingLicense = false
                     self.verifiedLicense = info
+                    if info.tier.allowsSystemAudio && self.captureMode == .micOnly {
+                        self.captureMode = .systemAndMic
+                    }
+                    if !info.tier.allowsAICLI {
+                        self.autoGenerateGeminiNotes = false
+                    }
                     self.errorMessage = nil
                     self.showTransientToast("\(info.tier.displayName) activated")
                     completion(.success(info))
@@ -357,6 +393,8 @@ final class AppViewModel: ObservableObject {
     func deactivateLicense() {
         LicenseManager.deactivate()
         self.verifiedLicense = nil
+        self.captureMode = .micOnly
+        self.autoGenerateGeminiNotes = false
         self.showTransientToast("License removed from this Mac")
     }
 
@@ -385,11 +423,45 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    private func ensureAICLIAllowedOrReport() -> Bool {
-        if activePlanTier.allowsAICLI { return true }
+    func openLicensePreferences(message: String? = nil, toast: String? = nil) {
+        NotificationCenter.default.post(name: .ooBriefShowStudio, object: nil)
         preferencesSelectedTab = 2
-        errorMessage = "AI CLI notes & custom prompt generation require a one-time Lifetime Pro license (Preferences → License)."
-        showTransientToast("Unlock Lifetime Pro for AI CLI notes")
+        isShowingPreferences = true
+        if let message {
+            errorMessage = message
+        }
+        if let toast {
+            showTransientToast(toast)
+        }
+    }
+
+    @discardableResult
+    func ensureAICLIAllowedOrReport() -> Bool {
+        if activePlanTier.allowsAICLI { return true }
+        openLicensePreferences(
+            message: "Lifetime Pro is required to run AI subscriptions.",
+            toast: "Unlock Lifetime Pro"
+        )
+        return false
+    }
+
+    @discardableResult
+    func ensureCustomPromptsAllowedOrReport() -> Bool {
+        if activePlanTier.allowsCustomPrompts { return true }
+        openLicensePreferences(
+            message: "Register a Free Account ($0) to unlock custom prompt management.",
+            toast: "Register email for custom prompts"
+        )
+        return false
+    }
+
+    @discardableResult
+    func ensureSystemAudioAllowedOrReport() -> Bool {
+        if activePlanTier.allowsSystemAudio { return true }
+        openLicensePreferences(
+            message: "Register a Free Account ($0) to unlock system sound capture.",
+            toast: "Register email for system sound"
+        )
         return false
     }
 
@@ -461,10 +533,13 @@ final class AppViewModel: ObservableObject {
     func startRecording() {
         guard !isRecording, !isBusy else { return }
         refreshQuotaCounters()
+        if captureMode.usesSystemAudio && !activePlanTier.allowsSystemAudio {
+            _ = ensureSystemAudioAllowedOrReport()
+            return
+        }
+
         if case .blockedReason(let reason) = LicenseManager.checkCanStartMeeting(for: activePlanTier) {
-            preferencesSelectedTab = 2
-            errorMessage = reason
-            showTransientToast("Meeting limit reached: see License options")
+            openLicensePreferences(message: reason, toast: "Meeting limit reached")
             return
         }
 
@@ -641,10 +716,9 @@ final class AppViewModel: ObservableObject {
     func importAndTranscribeFile() {
         guard !isBusy, !isRecording else { return }
         refreshQuotaCounters()
+
         if case .blockedReason(let reason) = LicenseManager.checkCanStartMeeting(for: activePlanTier) {
-            preferencesSelectedTab = 2
-            errorMessage = reason
-            showTransientToast("Meeting limit reached: see License options")
+            openLicensePreferences(message: reason, toast: "Meeting limit reached")
             return
         }
 
@@ -678,11 +752,12 @@ final class AppViewModel: ObservableObject {
                         let maxMins = Int(maxSeconds / 60.0)
                         self.isBusy = false
                         self.modelProgress = nil
-                        self.preferencesSelectedTab = 2
                         let upgradeHint = (tierSnapshot == .starter)
-                            ? "Verify your email in Preferences → License for 1-hour recordings (50/mo), or unlock Lifetime Pro for 10+ hour files."
-                            : "Upgrade to a one-time Lifetime Pro license for unlimited multi-hour audio files."
-                        self.errorMessage = "Audio file is \(TranscriptSegmentRecord.formatTimestamp(fileSeconds)), which exceeds your \(maxMins)-minute \(tierSnapshot.displayName) cap. \(upgradeHint)"
+                            ? "Register a Free Account for 1-hour files, or unlock Lifetime Pro."
+                            : "Unlock Lifetime Pro for unlimited time."
+                        self.openLicensePreferences(
+                            message: "Audio file is \(TranscriptSegmentRecord.formatTimestamp(fileSeconds)) (max \(maxMins) min on \(tierSnapshot.displayName)). \(upgradeHint)"
+                        )
                         self.pillController.update(viewModel: self)
                         return
                     }
@@ -850,6 +925,9 @@ final class AppViewModel: ObservableObject {
         name: String = "Custom Format",
         prompt: String = ""
     ) -> PromptTemplate {
+        guard ensureCustomPromptsAllowedOrReport() else {
+            return defaultPromptTemplate
+        }
         let newTemplate = PromptTemplate(
             id: "custom-\(UUID().uuidString)",
             name: name,
@@ -862,7 +940,9 @@ final class AppViewModel: ObservableObject {
     }
 
     func updatePrompt(id: String, name: String? = nil, prompt: String? = nil) {
-        guard let idx = promptTemplates.firstIndex(where: { $0.id == id }) else { return }
+        guard activePlanTier.allowsCustomPrompts,
+              let idx = promptTemplates.firstIndex(where: { $0.id == id })
+        else { return }
         if let name {
             promptTemplates[idx].name = name
         }
@@ -872,14 +952,17 @@ final class AppViewModel: ObservableObject {
     }
 
     func resetBuiltInPrompt(id: String) {
-        guard let factory = PromptTemplate.factoryPrompt(for: id),
+        guard activePlanTier.allowsCustomPrompts,
+              let factory = PromptTemplate.factoryPrompt(for: id),
               let idx = promptTemplates.firstIndex(where: { $0.id == id })
         else { return }
         promptTemplates[idx].prompt = factory
     }
 
     func deleteCustomPrompt(id: String) {
-        guard let idx = promptTemplates.firstIndex(where: { $0.id == id && !$0.isBuiltIn }) else { return }
+        guard activePlanTier.allowsCustomPrompts,
+              let idx = promptTemplates.firstIndex(where: { $0.id == id && !$0.isBuiltIn })
+        else { return }
         promptTemplates.remove(at: idx)
         if defaultPromptID == id {
             defaultPromptID = PromptTemplate.meetingNotesID
@@ -1070,9 +1153,9 @@ final class AppViewModel: ObservableObject {
                    levels.elapsed >= maxSeconds {
                     let maxMins = Int(maxSeconds / 60.0)
                     let hint = (self.activePlanTier == .starter)
-                        ? "Verify your email in Preferences → License for 1-hour × 50/mo free, or unlock Lifetime Pro."
-                        : "Unlock Lifetime Pro for unlimited multi-hour recordings."
-                    self.errorMessage = "Reached \(maxMins)-minute \(self.activePlanTier.displayName) cap. Saving & transcribing your recording now! \(hint)"
+                        ? "Register a Free Account for 1-hour meetings, or unlock Lifetime Pro."
+                        : "Unlock Lifetime Pro for unlimited time."
+                    self.errorMessage = "Reached \(maxMins)-minute \(self.activePlanTier.displayName) cap. Saving recording now. \(hint)"
                     self.stopAndTranscribe()
                     return
                 }

@@ -71,11 +71,11 @@ enum AudioStoragePolicy: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .compressedM4A:
-            return "Compressed AAC .m4a (~16 MB/hr, Recommended)"
+            return "Compressed .m4a"
         case .ramOnly:
-            return "Don't Save Audio Files (0 MB, Transcripts Only)"
+            return "None (Transcripts only)"
         case .losslessWAV:
-            return "Lossless 16 kHz .wav (~115 MB/hr)"
+            return "Lossless .wav"
         }
     }
 }
@@ -89,9 +89,9 @@ enum PasteBehavior: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .saveOnly:
-            return "Save to Transcript Studio"
+            return "Save to Studio"
         case .copyOnly:
-            return "Save & Copy Transcript to Clipboard"
+            return "Save & Copy"
         }
     }
 }
@@ -152,11 +152,11 @@ enum NotesCLIProvider: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .antigravity:
-            return "Google Gemini / Antigravity (agy)"
+            return "Gemini"
         case .codex:
-            return "OpenAI Codex Subscription (codex)"
+            return "Codex"
         case .claude:
-            return "Claude Subscription (claude)"
+            return "Claude"
         }
     }
 
@@ -181,9 +181,9 @@ enum MossPrecisionChoice: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .int5:
-            return "5-bit Standard (~1.0 GB, Recommended)"
+            return "Standard (5-bit)"
         case .int8:
-            return "8-bit High Precision (~1.4 GB)"
+            return "High (8-bit)"
         }
     }
 }

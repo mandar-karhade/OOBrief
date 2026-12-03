@@ -217,11 +217,15 @@ struct MenuBarPopoverView: View {
             VStack(spacing: 2) {
                 ForEach(CaptureSourceMode.allCases) { mode in
                     let selected = (viewModel.captureMode == mode)
+                    let locked = mode.usesSystemAudio && !viewModel.activePlanTier.allowsSystemAudio
                     Button {
-                        if !viewModel.isRecording {
-                            withAnimation(.easeOut(duration: 0.14)) {
-                                viewModel.captureMode = mode
-                            }
+                        guard !viewModel.isRecording else { return }
+                        if locked {
+                            _ = viewModel.ensureSystemAudioAllowedOrReport()
+                            return
+                        }
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            viewModel.captureMode = mode
                         }
                     } label: {
                         HStack(spacing: 10) {
@@ -232,11 +236,15 @@ struct MenuBarPopoverView: View {
 
                             Text(mode.title)
                                 .font(selected ? YapTheme.Font.cardTitle : YapTheme.Font.body)
-                                .foregroundStyle(selected ? YapTheme.inkPrimary : YapTheme.inkSecondary)
+                                .foregroundStyle(selected ? YapTheme.inkPrimary : (locked ? YapTheme.inkMuted : YapTheme.inkSecondary))
 
                             Spacer()
 
-                            if selected {
+                            if locked {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(YapTheme.inkMuted)
+                            } else if selected {
                                 Circle()
                                     .fill(YapTheme.ember)
                                     .frame(width: 6, height: 6)
@@ -314,9 +322,13 @@ struct MenuBarPopoverView: View {
                     popoverSecondaryButton("Copy notes") {
                         AutoPasteService.copyToClipboard(notes)
                     }
-                } else {
+                } else if viewModel.canRunAIFeatures {
                     popoverSecondaryButton("Summarize") {
                         viewModel.generateGeminiNotes(for: session.id)
+                    }
+                } else {
+                    popoverSecondaryButton("Summarize", locked: true) {
+                        _ = viewModel.ensureAICLIAllowedOrReport()
                     }
                 }
 
@@ -340,21 +352,27 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    private func popoverSecondaryButton(_ label: String, action: @escaping () -> Void) -> some View {
+    private func popoverSecondaryButton(_ label: String, locked: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label)
-                .font(YapTheme.Font.control)
-                .foregroundStyle(YapTheme.inkPrimary)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(YapTheme.card)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
-                )
+            HStack(spacing: 4) {
+                if locked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9.5))
+                }
+                Text(label)
+                    .font(YapTheme.Font.control)
+            }
+            .foregroundStyle(locked ? YapTheme.inkMuted : YapTheme.inkPrimary)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(YapTheme.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+            )
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
