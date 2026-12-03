@@ -46,5 +46,24 @@
     <string>OO Brief uses your microphone for 100% local voice recording and multi-speaker meeting transcription.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>OO Brief taps macOS system audio locally (no BlackHole or cloud servers) to transcribe and diarize calls, meetings, and media.</string>
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Speak with OO Brief</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>speakSelectedTextService</string>
+            <key>NSPortName</key>
+            <string>OOBrief</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSStringPboardType</string>
+                <string>public.utf8-plain-text</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

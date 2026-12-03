@@ -15,6 +15,10 @@ struct MenuBarPopoverView: View {
                 liveMetersCard
             }
 
+            if viewModel.isSpeaking || viewModel.isPreparingTTS {
+                speakingStatusCard
+            }
+
             if let progress = viewModel.modelProgress, viewModel.isBusy {
                 progressCard(progress)
             }
@@ -22,6 +26,14 @@ struct MenuBarPopoverView: View {
             if let banner = viewModel.permissionBanner {
                 warningCard(text: banner) {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+
+            if let axBanner = viewModel.accessibilityBanner {
+                warningCard(text: axBanner) {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                         NSWorkspace.shared.open(url)
                     }
                 }
@@ -412,6 +424,22 @@ struct MenuBarPopoverView: View {
             .focusEffectDisabled()
             .disabled(viewModel.isBusy || viewModel.isRecording)
 
+            Button {
+                viewModel.speakClipboard()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: (viewModel.isSpeaking || viewModel.isPreparingTTS) ? "stop.fill" : "speaker.wave.2")
+                        .font(.system(size: 11.5, weight: .regular))
+                    Text((viewModel.isSpeaking || viewModel.isPreparingTTS) ? "Stop" : "Speak")
+                        .font(.system(size: 12.5, weight: .regular))
+                }
+                .foregroundStyle((viewModel.isSpeaking || viewModel.isPreparingTTS) ? YapTheme.ember : YapTheme.inkSecondary)
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .disabled(viewModel.isRecording)
+            .help("Speak clipboard (\(viewModel.speakHotkeyPreset.displayString) speaks selected text anywhere)")
+
             Spacer()
 
             Button {
@@ -424,6 +452,44 @@ struct MenuBarPopoverView: View {
             .buttonStyle(.plain)
             .focusEffectDisabled()
         }
+    }
+
+    private var speakingStatusCard: some View {
+        HStack(spacing: 10) {
+            if viewModel.isPreparingTTS {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(YapTheme.ember)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(viewModel.speakingPreviewText.isEmpty ? "Speaking" : viewModel.speakingPreviewText)
+                    .font(YapTheme.Font.body)
+                    .foregroundStyle(YapTheme.inkPrimary)
+                    .lineLimit(1)
+                Text("\(viewModel.ttsVoice.shortName) · \(viewModel.ttsSpeed.title)")
+                    .font(YapTheme.Font.caption)
+                    .foregroundStyle(YapTheme.inkMuted)
+            }
+
+            Spacer(minLength: 4)
+
+            popoverSecondaryButton("Stop") {
+                viewModel.stopSpeaking()
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(YapTheme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(YapTheme.ember.opacity(0.35), lineWidth: 1)
+        )
     }
 
     private func progressCard(_ progress: Double) -> some View {

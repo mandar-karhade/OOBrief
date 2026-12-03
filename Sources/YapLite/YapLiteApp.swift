@@ -4,11 +4,24 @@ import SwiftUI
 extension Notification.Name {
     static let ooBriefOpenURL = Notification.Name("org.onlyoffline.oobrief.openURL")
     static let ooBriefShowStudio = Notification.Name("org.onlyoffline.oobrief.showStudio")
+    static let ooBriefSpeakText = Notification.Name("org.onlyoffline.oobrief.speakText")
 }
 
 final class YapAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        NSApp.servicesProvider = self
+    }
+
+    @objc func speakSelectedTextService(
+        _ pboard: NSPasteboard,
+        userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        if let str = pboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !str.isEmpty {
+            NotificationCenter.default.post(name: .ooBriefSpeakText, object: str)
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

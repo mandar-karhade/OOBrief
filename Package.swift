@@ -17,6 +17,7 @@ let package = Package(
             name: "OOBrief",
             dependencies: [
                 .product(name: "MossTranscribe", package: "speech-swift"),
+                .product(name: "KokoroTTS", package: "speech-swift"),
                 .product(name: "AudioCommon", package: "speech-swift")
             ],
             path: "Sources/YapLite",

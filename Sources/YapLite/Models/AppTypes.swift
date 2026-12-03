@@ -142,6 +142,118 @@ enum HotkeyPreset: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+enum SpeakHotkeyPreset: String, CaseIterable, Codable, Identifiable {
+    case optionS = "option_s"
+    case optionEscape = "option_escape"
+    case controlShiftS = "ctrl_shift_s"
+    case commandShiftS = "cmd_shift_s"
+    case disabled = "disabled"
+
+    var id: String { rawValue }
+
+    var displayString: String {
+        switch self {
+        case .optionS:
+            return "⌥ S"
+        case .optionEscape:
+            return "⌥ Esc"
+        case .controlShiftS:
+            return "⌃⇧ S"
+        case .commandShiftS:
+            return "⌘⇧ S"
+        case .disabled:
+            return "Off"
+        }
+    }
+
+    var carbonKeyCode: UInt32? {
+        switch self {
+        case .optionS, .controlShiftS, .commandShiftS:
+            return UInt32(kVK_ANSI_S)
+        case .optionEscape:
+            return UInt32(kVK_Escape)
+        case .disabled:
+            return nil
+        }
+    }
+
+    var carbonModifiers: UInt32 {
+        switch self {
+        case .optionS, .optionEscape:
+            return UInt32(optionKey)
+        case .controlShiftS:
+            return UInt32(controlKey | shiftKey)
+        case .commandShiftS:
+            return UInt32(cmdKey | shiftKey)
+        case .disabled:
+            return 0
+        }
+    }
+}
+
+enum KokoroVoicePreset: String, CaseIterable, Codable, Identifiable {
+    case afHeart = "af_heart"
+    case afBella = "af_bella"
+    case afNicole = "af_nicole"
+    case amMichael = "am_michael"
+    case amAdam = "am_adam"
+    case amFenrir = "am_fenrir"
+    case bfEmma = "bf_emma"
+    case bmGeorge = "bm_george"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .afHeart:
+            return "Heart (US Female)"
+        case .afBella:
+            return "Bella (US Female)"
+        case .afNicole:
+            return "Nicole (US Female)"
+        case .amMichael:
+            return "Michael (US Male)"
+        case .amAdam:
+            return "Adam (US Male)"
+        case .amFenrir:
+            return "Fenrir (US Male)"
+        case .bfEmma:
+            return "Emma (UK Female)"
+        case .bmGeorge:
+            return "George (UK Male)"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .afHeart: return "Heart"
+        case .afBella: return "Bella"
+        case .afNicole: return "Nicole"
+        case .amMichael: return "Michael"
+        case .amAdam: return "Adam"
+        case .amFenrir: return "Fenrir"
+        case .bfEmma: return "Emma"
+        case .bmGeorge: return "George"
+        }
+    }
+}
+
+enum TTSSpeedChoice: String, CaseIterable, Codable, Identifiable {
+    case x0_9 = "0.9"
+    case x1_0 = "1.0"
+    case x1_15 = "1.15"
+    case x1_3 = "1.3"
+    case x1_5 = "1.5"
+
+    var id: String { rawValue }
+
+    var title: String { "\(rawValue)x" }
+
+    var floatValue: Float {
+        Float(rawValue) ?? 1.0
+    }
+}
+
 enum NotesCLIProvider: String, CaseIterable, Codable, Identifiable {
     case antigravity = "agy"
     case codex = "codex"

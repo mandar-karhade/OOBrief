@@ -94,6 +94,22 @@ struct FloatingRecordingPillView: View {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .help("Stop & transcribe (\(viewModel.hotkeyPreset.displayString))")
+            } else if viewModel.isSpeaking || viewModel.isPreparingTTS {
+                Button {
+                    viewModel.stopSpeaking()
+                } label: {
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(Color.white)
+                        .frame(width: 8, height: 8)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(YapTheme.ember)
+                        )
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("Stop speaking (\(viewModel.speakHotkeyPreset.displayString))")
             }
         }
         .padding(.horizontal, 12)
@@ -114,10 +130,14 @@ struct FloatingRecordingPillView: View {
             Circle()
                 .fill(YapTheme.ember)
                 .frame(width: 8, height: 8)
-        } else if viewModel.isBusy {
+        } else if viewModel.isBusy || viewModel.isPreparingTTS {
             ProgressView()
                 .controlSize(.small)
                 .frame(width: 14, height: 14)
+        } else if viewModel.isSpeaking {
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(YapTheme.ember)
         } else {
             Circle()
                 .fill(YapTheme.positive)
@@ -128,6 +148,15 @@ struct FloatingRecordingPillView: View {
     private var primaryLabel: String {
         if viewModel.isRecording {
             return TranscriptSegmentRecord.formatCompactTimestamp(viewModel.recordingElapsed)
+        }
+        if viewModel.isPreparingTTS {
+            if let prog = viewModel.ttsDownloadProgress {
+                return "Kokoro Voice \(Int(prog * 100))%"
+            }
+            return "Preparing voice…"
+        }
+        if viewModel.isSpeaking {
+            return viewModel.speakingPreviewText.isEmpty ? "Speaking" : viewModel.speakingPreviewText
         }
         if viewModel.isBusy {
             return viewModel.statusHeadline
@@ -141,6 +170,13 @@ struct FloatingRecordingPillView: View {
                 return "\(viewModel.captureMode.title) · \(viewModel.backgroundChunksDone)w done"
             }
             return "\(viewModel.captureMode.title) · \(viewModel.hotkeyPreset.displayString)"
+        }
+        if viewModel.isPreparingTTS {
+            return "One-time Neural Engine setup"
+        }
+        if viewModel.isSpeaking {
+            let stopHint = viewModel.speakHotkeyPreset == .disabled ? "Click stop" : "\(viewModel.speakHotkeyPreset.displayString) to stop"
+            return "\(viewModel.ttsVoice.shortName) · \(viewModel.ttsSpeed.title) · \(stopHint)"
         }
         return viewModel.statusDetail
     }

@@ -33,6 +33,25 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    @Published var speakHotkeyPreset: SpeakHotkeyPreset {
+        didSet {
+            UserDefaults.standard.set(speakHotkeyPreset.rawValue, forKey: "oobrief.speakHotkeyPreset")
+            bindSpeakHotkey()
+        }
+    }
+
+    @Published var ttsVoice: KokoroVoicePreset {
+        didSet {
+            UserDefaults.standard.set(ttsVoice.rawValue, forKey: "oobrief.ttsVoice")
+        }
+    }
+
+    @Published var ttsSpeed: TTSSpeedChoice {
+        didSet {
+            UserDefaults.standard.set(ttsSpeed.rawValue, forKey: "oobrief.ttsSpeed")
+        }
+    }
+
     @Published var mossPrecision: MossPrecisionChoice {
         didSet {
             UserDefaults.standard.set(mossPrecision.rawValue, forKey: "yaplite.mossPrecision")
@@ -113,6 +132,11 @@ final class AppViewModel: ObservableObject {
 
     @Published var errorMessage: String? = nil
     @Published var permissionBanner: String? = nil
+    @Published var accessibilityBanner: String? = nil
+    @Published private(set) var isSpeaking: Bool = false
+    @Published private(set) var isPreparingTTS: Bool = false
+    @Published private(set) var ttsDownloadProgress: Double? = nil
+    @Published private(set) var speakingPreviewText: String = ""
     @Published private(set) var toastMessage: String? = nil
     @Published private(set) var verifiedLicense: VerifiedLicenseInfo? = nil
     @Published private(set) var meetingsUsedThisWeek: Int = 0
@@ -131,6 +155,7 @@ final class AppViewModel: ObservableObject {
 
     private let captureEngine = UnifiedAudioCaptureEngine()
     private let mossService = MossEngineService()
+    private let kokoroService = KokoroSpeechService()
     private let hotkeyManager = GlobalHotkeyManager()
     private let pillController = FloatingPillWindowController()
 
@@ -140,14 +165,17 @@ final class AppViewModel: ObservableObject {
     private var audioPlayer: AVAudioPlayer?
 
     var shouldDisplayHUDNow: Bool {
-        isRecording || isBusy || toastMessage != nil
+        isRecording || isBusy || isSpeaking || isPreparingTTS || toastMessage != nil
     }
 
     var menuBarSymbol: String {
         if isRecording {
             return "record.circle.fill"
         }
-        if isBusy {
+        if isSpeaking {
+            return "speaker.wave.2.fill"
+        }
+        if isBusy || isPreparingTTS {
             return "ellipsis.circle"
         }
         return "waveform.badge.mic"
@@ -188,6 +216,9 @@ final class AppViewModel: ObservableObject {
         self.audioStoragePolicy = AudioStoragePolicy(rawValue: defaults.string(forKey: "yaplite.audioStoragePolicy") ?? "") ?? .compressedM4A
         self.pasteBehavior = PasteBehavior(rawValue: defaults.string(forKey: "yaplite.pasteBehavior") ?? "") ?? .saveOnly
         self.hotkeyPreset = HotkeyPreset(rawValue: defaults.string(forKey: "yaplite.hotkeyPreset") ?? "") ?? .optionSpace
+        self.speakHotkeyPreset = SpeakHotkeyPreset(rawValue: defaults.string(forKey: "oobrief.speakHotkeyPreset") ?? "") ?? .optionS
+        self.ttsVoice = KokoroVoicePreset(rawValue: defaults.string(forKey: "oobrief.ttsVoice") ?? "") ?? .afHeart
+        self.ttsSpeed = TTSSpeedChoice(rawValue: defaults.string(forKey: "oobrief.ttsSpeed") ?? "") ?? .x1_0
         self.mossPrecision = MossPrecisionChoice(rawValue: defaults.string(forKey: "yaplite.mossPrecision") ?? "") ?? .int5
         self.enableEchoCancellation = defaults.bool(forKey: "yaplite.enableAEC")
         if defaults.object(forKey: "yaplite.showFloatingHUD") == nil {
@@ -245,7 +276,9 @@ final class AppViewModel: ObservableObject {
         loadHistory()
         refreshModelCacheState()
         bindGlobalHotkey()
+        bindSpeakHotkey()
         bindIncomingURLObserver()
+        bindIncomingSpeakServiceObserver()
         warmUpModelSilently()
         if self.autoCheckUpdates {
             checkForAppUpdates(manual: false)
@@ -403,6 +436,7 @@ final class AppViewModel: ObservableObject {
             _ = try? captureEngine.stop()
             isRecording = false
         }
+        stopSpeaking()
         stopPlayback()
         pillController.hide()
         isShowingPreferences = false
@@ -483,6 +517,123 @@ final class AppViewModel: ObservableObject {
         )
     }
 
+    private func bindSpeakHotkey() {
+        hotkeyManager.registerSpeak(preset: speakHotkeyPreset) { [weak self] in
+            Task { @MainActor in
+                self?.handleSpeakHotkeyPressed()
+            }
+        }
+    }
+
+    private func bindIncomingSpeakServiceObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .ooBriefSpeakText,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let text = note.object as? String else { return }
+            Task { @MainActor in
+                self?.speakText(text)
+            }
+        }
+    }
+
+    func handleSpeakHotkeyPressed() {
+        if isSpeaking || isPreparingTTS {
+            stopSpeaking()
+            return
+        }
+        guard !isRecording else { return }
+
+        Task { @MainActor in
+            let grabbed = await SelectedTextGrabber.grabSelectedText()
+            switch grabbed {
+            case .text(let text):
+                self.accessibilityBanner = nil
+                self.speakText(text)
+            case .needsAccessibilityPermission:
+                self.accessibilityBanner = "Allow OO Brief in System Settings → Privacy & Security → Accessibility to speak selected text anywhere."
+                self.showTransientToast("Allow Accessibility to read selected text")
+            case .empty:
+                self.showTransientToast("Select text first, then press \(self.speakHotkeyPreset.displayString)")
+            }
+        }
+    }
+
+    func speakClipboard() {
+        if isSpeaking || isPreparingTTS {
+            stopSpeaking()
+            return
+        }
+        guard let str = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !str.isEmpty else {
+            showTransientToast("Clipboard has no text")
+            return
+        }
+        speakText(str)
+    }
+
+    func speakText(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if isRecording { return }
+
+        stopPlayback()
+        errorMessage = nil
+        isPreparingTTS = true
+        isSpeaking = false
+        ttsDownloadProgress = nil
+        speakingPreviewText = "Preparing voice…"
+        pillController.update(viewModel: self)
+
+        kokoroService.speak(
+            rawText: trimmed,
+            voice: ttsVoice,
+            speed: ttsSpeed,
+            onPreparing: { [weak self] progress, label in
+                guard let self else { return }
+                self.isPreparingTTS = true
+                self.ttsDownloadProgress = progress
+                self.speakingPreviewText = label
+                self.pillController.update(viewModel: self)
+            },
+            onSpeakingChunk: { [weak self] preview in
+                guard let self else { return }
+                self.isPreparingTTS = false
+                self.ttsDownloadProgress = nil
+                self.isSpeaking = true
+                self.speakingPreviewText = preview
+                self.pillController.update(viewModel: self)
+            },
+            onFinished: { [weak self] in
+                guard let self else { return }
+                self.isPreparingTTS = false
+                self.isSpeaking = false
+                self.ttsDownloadProgress = nil
+                self.speakingPreviewText = ""
+                self.pillController.update(viewModel: self)
+            },
+            onError: { [weak self] message in
+                guard let self else { return }
+                self.isPreparingTTS = false
+                self.isSpeaking = false
+                self.ttsDownloadProgress = nil
+                self.speakingPreviewText = ""
+                self.errorMessage = "Speech failed: \(message)"
+                self.pillController.update(viewModel: self)
+            }
+        )
+    }
+
+    func stopSpeaking() {
+        kokoroService.stop()
+        isPreparingTTS = false
+        isSpeaking = false
+        ttsDownloadProgress = nil
+        speakingPreviewText = ""
+        pillController.update(viewModel: self)
+    }
+
     private func handleHotkeyDown() {
         guard !isBusy else { return }
         if isRecording {
@@ -545,6 +696,7 @@ final class AppViewModel: ObservableObject {
 
         errorMessage = nil
         permissionBanner = nil
+        stopSpeaking()
         stopPlayback()
 
         let coordinator = RollingTranscriptionCoordinator(

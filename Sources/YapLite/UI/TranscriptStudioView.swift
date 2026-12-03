@@ -373,6 +373,45 @@ struct TranscriptStudioView: View {
                     }
                 }
 
+                // Listen / Stop TTS Button
+                Button {
+                    if viewModel.isSpeaking || viewModel.isPreparingTTS {
+                        viewModel.stopSpeaking()
+                    } else {
+                        let activePrompt = viewModel.activePrompt(for: session)
+                        let notesText = session.output(for: activePrompt.id, defaultPromptID: viewModel.defaultPromptID)
+                        let textToRead = (detailTab == .notes && !(notesText ?? "").isEmpty)
+                            ? (notesText ?? "")
+                            : session.plainText
+                        viewModel.speakText(textToRead)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if viewModel.isPreparingTTS {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: viewModel.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                                .font(.system(size: 11, weight: .regular))
+                        }
+                        Text((viewModel.isSpeaking || viewModel.isPreparingTTS) ? "Stop" : "Listen")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(viewModel.isSpeaking ? YapTheme.ember : YapTheme.inkPrimary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(YapTheme.card)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(viewModel.isSpeaking ? YapTheme.ember.opacity(0.45) : YapTheme.controlBorder, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .disabled(session.plainText.isEmpty && (session.geminiNotes ?? "").isEmpty)
+
                 // Compact Copy Button (uses native NSMenu so AppKit never draws an NSPopUpButton focus ring)
                 Button {
                     presentNativeExportMenu(
@@ -1400,57 +1439,94 @@ struct PreferencesSheetView: View {
         let allowsSystem = viewModel.activePlanTier.allowsSystemAudio
         return VStack(alignment: .leading, spacing: 12) {
             Form {
-                Picker("Audio source", selection: $viewModel.captureMode) {
-                    ForEach(CaptureSourceMode.allCases) { mode in
-                        let locked = mode.usesSystemAudio && !allowsSystem
-                        Text(locked ? "\(mode.title) (Free Account)" : mode.title)
-                            .tag(mode)
-                            .disabled(locked)
-                    }
-                }
-
-                if !allowsSystem {
-                    LabeledContent("System sound capture") {
-                        Button("Register Free") {
-                            viewModel.preferencesSelectedTab = 2
+                Section("Capture & Transcription") {
+                    Picker("Audio source", selection: $viewModel.captureMode) {
+                        ForEach(CaptureSourceMode.allCases) { mode in
+                            let locked = mode.usesSystemAudio && !allowsSystem
+                            Text(locked ? "\(mode.title) (Free Account)" : mode.title)
+                                .tag(mode)
+                                .disabled(locked)
                         }
-                        .controlSize(.small)
                     }
+
+                    if !allowsSystem {
+                        LabeledContent("System sound capture") {
+                            Button("Register Free") {
+                                viewModel.preferencesSelectedTab = 2
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+
+                    Picker("Record shortcut", selection: $viewModel.hotkeyPreset) {
+                        ForEach(HotkeyPreset.allCases) { preset in
+                            Text(preset.displayString).tag(preset)
+                        }
+                    }
+
+                    Picker("After transcription", selection: $viewModel.pasteBehavior) {
+                        ForEach(PasteBehavior.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+
+                    Picker("Audio storage", selection: $viewModel.audioStoragePolicy) {
+                        ForEach(AudioStoragePolicy.allCases) { policy in
+                            Text(policy.title).tag(policy)
+                        }
+                    }
+
+                    Picker("Model precision", selection: $viewModel.mossPrecision) {
+                        ForEach(MossPrecisionChoice.allCases) { p in
+                            Text(p.title).tag(p)
+                        }
+                    }
+
+                    Toggle("Show floating pill", isOn: $viewModel.showFloatingHUD)
+
+                    Toggle("Echo cancellation", isOn: $viewModel.enableEchoCancellation)
+
+                    Toggle("Automatic updates", isOn: $viewModel.autoCheckUpdates)
                 }
 
-                Picker("Global shortcut", selection: $viewModel.hotkeyPreset) {
-                    ForEach(HotkeyPreset.allCases) { preset in
-                        Text(preset.displayString).tag(preset)
+                Section("Read Aloud (Kokoro 82M)") {
+                    Picker("Speak selection shortcut", selection: $viewModel.speakHotkeyPreset) {
+                        ForEach(SpeakHotkeyPreset.allCases) { preset in
+                            Text(preset.displayString).tag(preset)
+                        }
+                    }
+
+                    LabeledContent("Voice") {
+                        HStack(spacing: 8) {
+                            Picker("", selection: $viewModel.ttsVoice) {
+                                ForEach(KokoroVoicePreset.allCases) { v in
+                                    Text(v.title).tag(v)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 190)
+
+                            Button((viewModel.isSpeaking || viewModel.isPreparingTTS) ? "Stop" : "Preview") {
+                                if viewModel.isSpeaking || viewModel.isPreparingTTS {
+                                    viewModel.stopSpeaking()
+                                } else {
+                                    viewModel.speakText("Hi, this is \(viewModel.ttsVoice.shortName) running locally on your Mac.")
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+
+                    Picker("Speed", selection: $viewModel.ttsSpeed) {
+                        ForEach(TTSSpeedChoice.allCases) { s in
+                            Text(s.title).tag(s)
+                        }
                     }
                 }
-
-                Picker("After transcription", selection: $viewModel.pasteBehavior) {
-                    ForEach(PasteBehavior.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-
-                Picker("Audio storage", selection: $viewModel.audioStoragePolicy) {
-                    ForEach(AudioStoragePolicy.allCases) { policy in
-                        Text(policy.title).tag(policy)
-                    }
-                }
-
-                Picker("Model precision", selection: $viewModel.mossPrecision) {
-                    ForEach(MossPrecisionChoice.allCases) { p in
-                        Text(p.title).tag(p)
-                    }
-                }
-
-                Toggle("Show recording pill", isOn: $viewModel.showFloatingHUD)
-
-                Toggle("Echo cancellation", isOn: $viewModel.enableEchoCancellation)
-
-                Toggle("Automatic updates", isOn: $viewModel.autoCheckUpdates)
             }
             .formStyle(.grouped)
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
     private var selectedTemplateIndex: Int? {
