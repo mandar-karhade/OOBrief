@@ -411,7 +411,7 @@ final class AppViewModel: ObservableObject {
         if case .blockedReason(let reason) = LicenseManager.checkCanStartMeeting(for: activePlanTier) {
             preferencesSelectedTab = 2
             errorMessage = reason
-            showTransientToast("Meeting limit reached — see License options")
+            showTransientToast("Meeting limit reached: see License options")
             return
         }
 
@@ -591,7 +591,7 @@ final class AppViewModel: ObservableObject {
         if case .blockedReason(let reason) = LicenseManager.checkCanStartMeeting(for: activePlanTier) {
             preferencesSelectedTab = 2
             errorMessage = reason
-            showTransientToast("Meeting limit reached — see License options")
+            showTransientToast("Meeting limit reached: see License options")
             return
         }
 
@@ -1019,7 +1019,7 @@ final class AppViewModel: ObservableObject {
                     let hint = (self.activePlanTier == .starter)
                         ? "Verify your email in Preferences → License for 1-hour × 50/mo free, or unlock Lifetime Pro."
                         : "Unlock Lifetime Pro for unlimited multi-hour recordings."
-                    self.errorMessage = "Reached \(maxMins)-minute \(self.activePlanTier.displayName) cap — saving & transcribing your recording now! \(hint)"
+                    self.errorMessage = "Reached \(maxMins)-minute \(self.activePlanTier.displayName) cap. Saving & transcribing your recording now! \(hint)"
                     self.stopAndTranscribe()
                     return
                 }
@@ -1030,7 +1030,7 @@ final class AppViewModel: ObservableObject {
                    stats.framesCaptured > 16_000,
                    stats.nonSilentFrames == 0,
                    self.permissionBanner == nil {
-                    self.permissionBanner = "System audio tap is receiving silence—play audio or grant OO Brief System Audio Recording permission in System Settings."
+                    self.permissionBanner = "System audio tap is receiving silence. Play audio or grant OO Brief System Audio Recording permission in System Settings."
                 }
             }
         }

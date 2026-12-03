@@ -71,9 +71,9 @@ enum AudioStoragePolicy: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .compressedM4A:
-            return "Compressed AAC .m4a (~16 MB/hr — Recommended)"
+            return "Compressed AAC .m4a (~16 MB/hr, Recommended)"
         case .ramOnly:
-            return "Don't Save Audio Files (0 MB — Transcripts Only)"
+            return "Don't Save Audio Files (0 MB, Transcripts Only)"
         case .losslessWAV:
             return "Lossless 16 kHz .wav (~115 MB/hr)"
         }
@@ -154,15 +154,15 @@ enum NotesCLIProvider: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .antigravity:
-            return "Antigravity CLI (agy)"
+            return "Antigravity (agy)"
         case .claude:
-            return "Claude Code CLI (claude)"
+            return "Claude Subscription (claude)"
         case .codex:
-            return "OpenAI Codex CLI (codex)"
+            return "OpenAI Codex Subscription (codex)"
         case .gemini:
-            return "Gemini CLI (gemini)"
+            return "Google Gemini Subscription (gemini)"
         case .ollama:
-            return "Ollama Local CLI (ollama — 100% Offline)"
+            return "Ollama Local Models (100% Offline)"
         }
     }
 
@@ -191,9 +191,9 @@ enum MossPrecisionChoice: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .int5:
-            return "MOSS 0.9B MLX 5-bit (~1.0 GB — Recommended)"
+            return "5-bit Standard (~1.0 GB, Recommended)"
         case .int8:
-            return "MOSS 0.9B MLX 8-bit (~1.4 GB — Higher Precision)"
+            return "8-bit High Precision (~1.4 GB)"
         }
     }
 }
@@ -226,7 +226,7 @@ struct PromptTemplate: Codable, Identifiable, Equatable {
                 Rules:
                 - Strip verbal fillers ("um", "uh", "like", "you know"), false starts, and accidental repetitions.
                 - Silently fix obvious speech-to-text phonetic mistakes using surrounding context.
-                - Preserve the speaker's exact meaning, voice, tone, and technical terminology—never add generic AI clichés or invent facts.
+                - Preserve the speaker's exact meaning, voice, tone, and technical terminology. Never add generic AI clichés or invent facts.
                 - Break long monologues into logical paragraphs (and clean subheadings or bullets only where structure genuinely helps).
                 - Output ONLY the rewritten text without introductory commentary.
                 """,
@@ -240,7 +240,7 @@ struct PromptTemplate: Codable, Identifiable, Equatable {
 
                 Rules:
                 - Start with a `Subject:` line that states the concrete topic and outcome.
-                - Keep the opening brief and human—zero stiff corporate filler ("I hope this email finds you well").
+                - Keep the opening brief and human, with zero stiff corporate filler ("I hope this email finds you well").
                 - Summarize key decisions agreed upon and list clear `- [ ]` next steps with `@Owner` and stated timelines.
                 - Never invent commitments, dates, or attendees not grounded in the transcript.
                 - Output ONLY the ready-to-send email in Markdown.
@@ -270,7 +270,7 @@ struct PromptTemplate: Codable, Identifiable, Equatable {
                 - Risks, unknowns, or corner cases flagged during the discussion.
 
                 ## Engineering Tasks
-                - [ ] **<Concrete implementation or investigation task>** — Owner: `@<Speaker or Me>`
+                - [ ] **<Concrete implementation or investigation task>** - Owner: `@<Speaker or Me>`
                 """,
                 isBuiltIn: true
             )

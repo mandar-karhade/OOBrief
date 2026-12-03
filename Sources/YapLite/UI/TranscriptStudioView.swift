@@ -21,7 +21,7 @@ struct TranscriptStudioView: View {
     @State private var searchQuery: String = ""
     @State private var showingSettings: Bool = false
     @State private var detailTab: DetailTabMode = .transcript
-    /// Default 1/3 table — 2/3 transcript split when a row is active.
+    /// Default 1/3 table - 2/3 transcript split when a row is active.
     @State private var splitRatio: CGFloat = 0.35
     @State private var editingSpeakerKey: String? = nil
     @State private var speakerAliasDraft: String = ""
@@ -1250,7 +1250,7 @@ struct PreferencesSheetView: View {
 
                 promptsAndCLISettingsTab
                     .tabItem {
-                        Label("Prompts & CLI", systemImage: "doc.text")
+                        Label("Prompts & AI", systemImage: "doc.text")
                     }
                     .tag(1)
 
@@ -1330,10 +1330,10 @@ struct PreferencesSheetView: View {
 
     private var promptsAndCLISettingsTab: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Compact CLI Engine Configuration Strip
+            // Compact AI Provider Configuration Strip
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
-                    Text("CLI engine")
+                    Text("AI subscription")
                         .font(.system(size: 12, weight: .medium))
                     Picker("", selection: $viewModel.notesCLIProvider) {
                         ForEach(NotesCLIProvider.allCases) { p in
@@ -1607,15 +1607,15 @@ struct PreferencesSheetView: View {
 
                 switch tier {
                 case .starter:
-                    Text("This week: \(viewModel.meetingsUsedThisWeek)/2 meetings  ·  This month: \(viewModel.meetingsUsedThisMonth)/10  ·  Max 30 min/meeting  ·  AI CLI locked")
+                    Text("This week: \(viewModel.meetingsUsedThisWeek)/2 meetings  ·  This month: \(viewModel.meetingsUsedThisMonth)/10  ·  Max 30 min/meeting  ·  AI Briefs locked")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                 case .freeAccount:
-                    Text("This month: \(viewModel.meetingsUsedThisMonth)/50 meetings  ·  Max 60 min/meeting  ·  AI CLI locked")
+                    Text("This month: \(viewModel.meetingsUsedThisMonth)/50 meetings  ·  Max 60 min/meeting  ·  AI Briefs locked")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                 case .lifetimePro:
-                    Text("Unlimited meeting length (10+ hrs)  ·  Unlimited meetings  ·  Full AI CLI & Custom Prompts")
+                    Text("Unlimited meeting length (10+ hrs)  ·  Unlimited meetings  ·  AI Briefs & Custom Templates")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -1629,7 +1629,7 @@ struct PreferencesSheetView: View {
             // Free 50/mo Email Upgrade (shown on anonymous Starter tier)
             if tier == .starter {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Free Email Pass — 1-hour meetings × 50/month ($0)")
+                    Text("Free Account: 1-hour meetings × 50/month ($0)")
                         .font(.system(size: 12.5, weight: .medium))
 
                     HStack(spacing: 8) {
@@ -1673,7 +1673,7 @@ struct PreferencesSheetView: View {
             if tier != .lifetimePro {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Lifetime Pro ($12 + tax Early Supporter) — Unlimited + AI CLI")
+                        Text("Lifetime Pro ($12 + tax Early Supporter): Unlimited + AI Briefs")
                             .font(.system(size: 12.5, weight: .medium))
                         Spacer()
                         Button("Buy One-Time License…") {
@@ -1683,7 +1683,7 @@ struct PreferencesSheetView: View {
                     }
 
                     HStack(spacing: 8) {
-                        TextField("Paste OOB1-… serial or oobrief://activate?key=…", text: $serialInputDraft)
+                        TextField("Paste license key", text: $serialInputDraft)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12, design: .monospaced))
 
@@ -1717,7 +1717,7 @@ struct PreferencesSheetView: View {
 
             if viewModel.verifiedLicense != nil {
                 HStack {
-                    Text("Verified offline via Ed25519 signature.")
+                    Text("License active on this Mac (no internet required).")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                     Spacer()

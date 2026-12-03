@@ -43,7 +43,7 @@ enum YapTheme {
 
     // MARK: - Single Accent & Semantic Tones
 
-    /// Recorder Ember (`#E06336` / `#C84E23`) — reserved for active selection, live recording & speaker lead
+    /// Recorder Ember (`#E06336` / `#C84E23`) - reserved for active selection, live recording & speaker lead
     static let ember = adaptive(darkHex: 0xE06336, lightHex: 0xC84E23)
     /// Off-white primary button fill on dark (`#EFECE6` / `#1C1917`)
     static let primaryButtonFill = adaptive(darkHex: 0xEFECE6, lightHex: 0x1C1917)

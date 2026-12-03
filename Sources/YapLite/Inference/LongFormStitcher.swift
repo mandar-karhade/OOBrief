@@ -105,7 +105,7 @@ struct AudioWindowSlice: Sendable {
 /// Accumulates streaming 16 kHz mono samples into bounded ~30-minute windows with 60-second overlap,
 /// keeping memory flat (~115 MB per window) across 10+ hour recordings or file imports.
 final class RollingWindowAccumulator {
-    static let defaultWindowSeconds: Double = 30.0 * 60.0 // 30 minutes (22,500 audio tokens — fast & low RAM)
+    static let defaultWindowSeconds: Double = 30.0 * 60.0 // 30 minutes (22,500 audio tokens, fast & low RAM)
     static let defaultOverlapSeconds: Double = 60.0       // 60 seconds overlap for speaker-ID stitching
 
     let sampleRate: Int

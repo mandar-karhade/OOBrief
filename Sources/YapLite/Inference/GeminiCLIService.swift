@@ -11,7 +11,7 @@ enum GeminiCLIError: Error, LocalizedError {
         case .binaryNotFound(let provider, let hint):
             return "\(provider.shortName) CLI not found. \(hint)"
         case .emptyTranscript:
-            return "Transcript is empty—nothing to summarize."
+            return "Transcript is empty, nothing to summarize."
         case .executionFailed(let provider, let code, let stderr):
             let detail = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             return detail.isEmpty
@@ -32,7 +32,7 @@ enum GeminiCLIService {
     Rules:
     - Ground every single point strictly in the transcript. Never invent facts, names, owners, or deadlines.
     - Silently repair obvious speech-to-text phonetic errors using surrounding domain or technical context.
-    - Write like a sharp human taking shorthand notes—zero robotic AI filler ("In this recording", "Here is a summary", "The speakers delved into").
+    - Write like a sharp human taking shorthand notes, with zero robotic AI filler ("In this recording", "Here is a summary", "The speakers delved into").
     - Adapt naturally to the speaker count: if 1 speaker, treat as a personal voice memo / brain dump (default owner: @Me); if 2+ speakers, attribute key stances, decisions, and tasks to specific speakers.
     - Omit any section below that genuinely has zero relevant content in the transcript rather than writing "None" filler.
 
@@ -51,7 +51,7 @@ enum GeminiCLIService {
     - Concrete choices locked in, agreed upon, or explicitly ruled out.
 
     ## Action Items & Next Steps
-    - [ ] **<Task starting with a strong action verb>** — Owner: `@<Speaker or Me>` | Due: `<stated timeframe or TBD>`
+    - [ ] **<Task starting with a strong action verb>** - Owner: `@<Speaker or Me>` | Due: `<stated timeframe or TBD>`
 
     ## Reminders & Open Loops
     - **Reminders / Follow-ups:** Anything someone asked to remember, check later, schedule, ping someone about, or keep on radar (include dates/times if mentioned).
@@ -188,7 +188,7 @@ enum GeminiCLIService {
         2. Capture the exact Markdown hierarchy (headings, subheadings, bullet styles, checkboxes `- [ ]`, tables, bold labels, timestamp usage, or prose paragraphs) used in the example.
         3. Include a crisp `Rules:` section enforcing grounding strictly in the transcript, repairing obvious phonetic speech-to-text errors, matching the example's voice/brevity, and omitting sections when empty.
         4. Include an `Output Format (Markdown):` skeleton mirroring the example's layout.
-        5. Output ONLY the raw reusable prompt text itself—do NOT wrap it in triple-backtick code fences and do NOT include conversational preamble like "Here is the generated prompt:".
+        5. Output ONLY the raw reusable prompt text itself. Do NOT wrap it in triple-backtick code fences and do NOT include conversational preamble like "Here is the generated prompt:".
         """
 
         let payload = """

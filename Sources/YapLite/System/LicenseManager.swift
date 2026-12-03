@@ -83,11 +83,11 @@ enum LicenseValidationError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .emptyKey:
-            return "Paste a license serial (OOB1-…) or click your oobrief://activate link."
+            return "Paste your license key or click your activation link."
         case .malformedSerial:
-            return "Unrecognized serial format. Expected a key starting with OOB1-."
+            return "Unrecognized license key format."
         case .invalidSignature:
-            return "License signature verification failed."
+            return "License key verification failed."
         case .unsupportedVersion:
             return "This license key requires a newer version of OO Brief."
         case .invalidEmail:
@@ -156,7 +156,7 @@ enum LicenseManager {
                     )
                 } else {
                     return .blockedReason(
-                        "Free Account monthly limit reached (\(monthUsed)/\(monthMax) meetings this month). Upgrade to a one-time Lifetime Pro license for unlimited meetings & AI CLI notes."
+                        "Free Account monthly limit reached (\(monthUsed)/\(monthMax) meetings this month). Upgrade to a one-time Lifetime Pro license for unlimited meetings & AI briefs."
                     )
                 }
             }
@@ -185,7 +185,7 @@ enum LicenseManager {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
             throw LicenseValidationError.portalError(
-                "Could not reach onlyoffline.org. Check your connection or paste an OOB1-… serial directly."
+                "Could not reach onlyoffline.org. Check your connection or paste your license key directly."
             )
         }
 
