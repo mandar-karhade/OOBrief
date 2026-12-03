@@ -1275,7 +1275,7 @@ struct PreferencesSheetView: View {
             }
         }
         .padding(20)
-        .frame(width: 720, height: 600)
+        .frame(width: 780, height: 620)
         .onAppear {
             if viewModel.expandExampleBuilderInPreferences {
                 showExampleBuilder = true
@@ -1584,11 +1584,11 @@ struct PreferencesSheetView: View {
     private func describeAppliedLicense(_ info: VerifiedLicenseInfo) -> String {
         switch info.tier {
         case .freeAccount:
-            return "✓ Free Account license applied (\(info.subject)): 50 meetings/month, up to 1 hour each (bound to this Mac)."
+            return "✓ Free Account active (\(info.subject)) · 50 meetings/mo, 1 hr each"
         case .lifetimePro:
-            return "✓ Lifetime Pro license applied (\(info.subject)): Unlimited meetings, unlimited length & AI Briefs unlocked (bound to this Mac)."
+            return "✓ Lifetime Pro active (\(info.subject)) · Unlimited meetings & AI Briefs"
         case .starter:
-            return "✓ Starter plan active."
+            return "✓ Starter active"
         }
     }
 
@@ -1608,139 +1608,309 @@ struct PreferencesSheetView: View {
         }
     }
 
+    private func vaultCheckBullet(_ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text("✓")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(YapTheme.ember)
+            Text(text)
+                .font(YapTheme.Font.caption)
+                .foregroundStyle(YapTheme.inkPrimary.opacity(0.88))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func vaultTierPill(_ text: String, tint: Color) -> some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .semibold))
+            .tracking(0.6)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(
+                Capsule()
+                    .fill(tint.opacity(0.12))
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(tint.opacity(0.35), lineWidth: 1)
+            )
+    }
+
+    private func aiChip(_ label: String, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 9.5, weight: .medium))
+            Text(label)
+                .font(.system(size: 10.5, weight: .medium))
+        }
+        .foregroundStyle(YapTheme.inkPrimary)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(
+            Capsule()
+                .fill(YapTheme.deepSurface)
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+        )
+    }
+
     private var licenseSettingsTab: some View {
         let tier = viewModel.activePlanTier
         return VStack(alignment: .leading, spacing: 12) {
-            // 1. Current Active Plan & Live Usage Card
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(tier == .starter ? YapTheme.ember : YapTheme.positive)
-                        .frame(width: 8, height: 8)
-
-                    Text(tier.displayName)
-                        .font(YapTheme.Font.cardTitle)
-
-                    if let info = viewModel.verifiedLicense {
-                        Text("· \(info.subject)")
-                            .font(YapTheme.Font.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+            // 3-Column Vertical Vault Pricing Grid (mirrors onlyoffline.org/oobrief)
+            HStack(alignment: .top, spacing: 12) {
+                // Column 1: 01 · Starter
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("01 · STARTER")
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(1.1)
+                            .foregroundStyle(YapTheme.inkMuted)
+                        Spacer()
+                        if tier == .starter {
+                            vaultTierPill("ACTIVE", tint: YapTheme.ember)
+                        }
                     }
 
-                    Spacer()
+                    Text("$0")
+                        .font(.system(size: 30, weight: .light, design: .serif))
+                        .foregroundStyle(YapTheme.inkPrimary)
 
-                    if viewModel.verifiedLicense != nil {
-                        Button("Remove Key", role: .destructive) {
-                            viewModel.deactivateLicense()
-                            licenseStatusFeedback = nil
-                        }
-                        .controlSize(.mini)
+                    Text("No email · No account")
+                        .font(YapTheme.Font.caption)
+                        .foregroundStyle(YapTheme.inkMuted)
+                        .padding(.bottom, 2)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        vaultCheckBullet("**30 min** per meeting")
+                        vaultCheckBullet("**2 meetings / week**")
+                        vaultCheckBullet("Local speaker transcripts")
+                        vaultCheckBullet("Markdown export")
                     }
-                }
 
-                switch tier {
-                case .starter:
-                    Text("This week: \(viewModel.meetingsUsedThisWeek)/2 meetings  ·  This month: \(viewModel.meetingsUsedThisMonth)/10  ·  Max 30 min each  ·  AI Briefs locked")
-                        .font(YapTheme.Font.caption)
-                        .foregroundStyle(.secondary)
-                case .freeAccount:
-                    Text("This month: \(viewModel.meetingsUsedThisMonth)/50 meetings  ·  Max 1 hour each  ·  AI Briefs locked")
-                        .font(YapTheme.Font.caption)
-                        .foregroundStyle(.secondary)
-                case .lifetimePro:
-                    Text("Unlimited meeting length (10+ hrs)  ·  Unlimited meetings  ·  AI Briefs & Custom Templates")
-                        .font(YapTheme.Font.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
-            )
+                    Spacer(minLength: 8)
 
-            // 2. Register Email ($0) to Increase Limits (shown on Starter)
-            if tier == .starter {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Register Email to Increase Limits ($0)")
-                        .font(YapTheme.Font.cardTitle)
-                    Text("Unlock 50 meetings/month, up to 1 hour each (1 Mac per email). Sends a free license key to your inbox.")
+                    Text("Used: \(viewModel.meetingsUsedThisWeek)/2 wk · \(viewModel.meetingsUsedThisMonth)/10 mo")
                         .font(YapTheme.Font.caption)
-                        .foregroundStyle(.secondary)
-
-                    HStack(spacing: 8) {
-                        TextField("you@example.com", text: $freePassEmailDraft)
-                            .textFieldStyle(.roundedBorder)
-                            .font(YapTheme.Font.body)
-
-                        Button {
-                            viewModel.requestFreeEmailPass(email: freePassEmailDraft) { result in
-                                switch result {
-                                case .success(let message):
-                                    licenseFeedbackIsPositive = true
-                                    licenseStatusFeedback = message
-                                    freePassEmailDraft = ""
-                                case .failure(let err):
-                                    licenseFeedbackIsPositive = false
-                                    licenseStatusFeedback = err.localizedDescription
-                                }
-                            }
-                        } label: {
-                            if viewModel.isRequestingFreePass {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Text("Send Free Key")
-                            }
-                        }
-                        .disabled(
-                            viewModel.isRequestingFreePass
-                                || freePassEmailDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        .foregroundStyle(YapTheme.inkMuted)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .frame(height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(YapTheme.deepSurface)
                         )
-                    }
                 }
-                .padding(12)
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(YapTheme.card)
                 )
-            }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(tier == .starter ? YapTheme.inkPrimary.opacity(0.28) : YapTheme.controlBorder, lineWidth: 1)
+                )
 
-            // 3. Buy a One-Time Pro License ($12 + tax): purely purchase CTA, separate from key entry
-            if tier != .lifetimePro {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Lifetime Pro ($12 + tax Early Supporter · 1 Mac)")
-                            .font(YapTheme.Font.cardTitle)
-                        Text("One-time license for 1 Mac. Unlimited meeting length, unlimited meetings, and AI Briefs (Gemini, Codex, Claude).")
+                // Column 2: 02 · Free Account
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("02 · FREE ACCOUNT")
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(1.1)
+                            .foregroundStyle(YapTheme.inkMuted)
+                        Spacer()
+                        if tier == .freeAccount {
+                            vaultTierPill("ACTIVE", tint: YapTheme.positive)
+                        }
+                    }
+
+                    Text("$0")
+                        .font(.system(size: 30, weight: .light, design: .serif))
+                        .foregroundStyle(YapTheme.inkPrimary)
+
+                    Text("1 Mac · Key sent to inbox")
+                        .font(YapTheme.Font.caption)
+                        .foregroundStyle(YapTheme.inkMuted)
+                        .padding(.bottom, 2)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        vaultCheckBullet("**1 hour** per meeting")
+                        vaultCheckBullet("**50 meetings / month**")
+                        vaultCheckBullet("100% local on your Mac")
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if tier == .freeAccount {
+                        VStack(spacing: 3) {
+                            if let sub = viewModel.verifiedLicense?.subject {
+                                Text(sub)
+                                    .font(YapTheme.Font.captionMedium)
+                                    .foregroundStyle(YapTheme.positive)
+                                    .lineLimit(1)
+                            }
+                            Text("Used: \(viewModel.meetingsUsedThisMonth)/50 this month")
+                                .font(YapTheme.Font.caption)
+                                .foregroundStyle(YapTheme.inkMuted)
+                        }
+                        .frame(maxWidth: .infinity)
+                    } else if tier == .starter {
+                        VStack(spacing: 6) {
+                            TextField("you@example.com", text: $freePassEmailDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .font(YapTheme.Font.controlRegular)
+
+                            Button {
+                                viewModel.requestFreeEmailPass(email: freePassEmailDraft) { result in
+                                    switch result {
+                                    case .success(let message):
+                                        licenseFeedbackIsPositive = true
+                                        licenseStatusFeedback = message
+                                        freePassEmailDraft = ""
+                                    case .failure(let err):
+                                        licenseFeedbackIsPositive = false
+                                        licenseStatusFeedback = err.localizedDescription
+                                    }
+                                }
+                            } label: {
+                                Group {
+                                    if viewModel.isRequestingFreePass {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Text("EMAIL ME FREE KEY")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .tracking(0.8)
+                                    }
+                                }
+                                .foregroundStyle(YapTheme.primaryButtonInk)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 30)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(YapTheme.primaryButtonFill)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(
+                                viewModel.isRequestingFreePass
+                                    || freePassEmailDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            )
+                            .opacity(freePassEmailDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1.0)
+                        }
+                    } else {
+                        Text("Superseded by Lifetime Pro")
                             .font(YapTheme.Font.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(YapTheme.inkMuted)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .frame(height: 30)
                     }
-
-                    Spacer()
-
-                    Button("Buy One-Time License…") {
-                        NSWorkspace.shared.open(LicenseManager.purchasePortalURL)
-                    }
-                    .controlSize(.regular)
                 }
-                .padding(12)
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(YapTheme.card)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(tier == .freeAccount ? YapTheme.positive.opacity(0.45) : YapTheme.controlBorder, lineWidth: 1)
+                )
+
+                // Column 3: 03 · Lifetime Pro
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("03 · LIFETIME PRO")
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(1.1)
+                            .foregroundStyle(YapTheme.inkMuted)
+                        Spacer()
+                        if tier == .lifetimePro {
+                            vaultTierPill("ACTIVE", tint: YapTheme.positive)
+                        } else {
+                            vaultTierPill("EARLY SUPPORTER", tint: YapTheme.ember)
+                        }
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text("$12")
+                            .font(.system(size: 30, weight: .light, design: .serif))
+                            .foregroundStyle(YapTheme.inkPrimary)
+                        Text("+ tax")
+                            .font(YapTheme.Font.caption)
+                            .foregroundStyle(YapTheme.inkMuted)
+                    }
+
+                    Text("1 Mac · Free for life")
+                        .font(YapTheme.Font.caption)
+                        .foregroundStyle(YapTheme.inkMuted)
+                        .padding(.bottom, 2)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        vaultCheckBullet("**Unlimited** meeting length")
+                        vaultCheckBullet("**Unlimited** meetings")
+                        vaultCheckBullet("**Custom meeting templates**")
+                        vaultCheckBullet("**Works with your subscription:**")
+                        HStack(spacing: 5) {
+                            aiChip("Gemini", symbol: "sparkles")
+                            aiChip("Codex", symbol: "cpu")
+                            aiChip("Claude", symbol: "sun.max")
+                        }
+                        .padding(.leading, 16)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if tier == .lifetimePro {
+                        Text(viewModel.verifiedLicense.map { "Unlocked · \($0.subject)" } ?? "Unlocked on this Mac")
+                            .font(YapTheme.Font.captionMedium)
+                            .foregroundStyle(YapTheme.positive)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .frame(height: 30)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(YapTheme.positive.opacity(0.10))
+                            )
+                    } else {
+                        Button {
+                            NSWorkspace.shared.open(LicenseManager.purchasePortalURL)
+                        } label: {
+                            Text("BUY LIFETIME PRO →")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .tracking(0.8)
+                                .foregroundStyle(Color.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 30)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(YapTheme.ember)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(YapTheme.card)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(tier == .lifetimePro ? YapTheme.positive.opacity(0.5) : YapTheme.ember.opacity(0.45), lineWidth: 1)
                 )
             }
 
-            // 4. Dedicated Universal License Key Input Card (auto-detects & applies on paste)
+            // Compact Universal License Key Bar Underneath
             VStack(alignment: .leading, spacing: 6) {
-                Text("Enter License Key")
-                    .font(YapTheme.Font.cardTitle)
-                Text("Paste your Free Account or Lifetime Pro key below.")
-                    .font(YapTheme.Font.caption)
-                    .foregroundStyle(.secondary)
-
                 HStack(spacing: 8) {
-                    TextField("Paste license key", text: $serialInputDraft)
+                    Text("License Key")
+                        .font(YapTheme.Font.cardTitle)
+
+                    TextField("Paste Free Account or Lifetime Pro key", text: $serialInputDraft)
                         .textFieldStyle(.roundedBorder)
                         .font(serialInputDraft.isEmpty ? YapTheme.Font.body : YapTheme.Font.mono)
                         .onChange(of: serialInputDraft) { _, newValue in
@@ -1765,22 +1935,31 @@ struct PreferencesSheetView: View {
                         viewModel.isActivatingLicense
                             || serialInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     )
+
+                    if viewModel.verifiedLicense != nil {
+                        Button("Remove Key", role: .destructive) {
+                            viewModel.deactivateLicense()
+                            licenseStatusFeedback = nil
+                        }
+                        .controlSize(.small)
+                    }
                 }
 
                 if let feedback = licenseStatusFeedback {
                     Text(feedback)
                         .font(YapTheme.Font.captionMedium)
                         .foregroundStyle(licenseFeedbackIsPositive ? YapTheme.positive : YapTheme.danger)
-                        .padding(.top, 2)
                 }
             }
-            .padding(12)
+            .padding(10)
             .background(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(YapTheme.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
             )
-
-            Spacer(minLength: 4)
 
             // App Version & Update Checker Bar
             HStack(spacing: 10) {
@@ -1818,7 +1997,7 @@ struct PreferencesSheetView: View {
                 Spacer()
             }
         }
-        .padding(12)
+        .padding(.vertical, 6)
         .onAppear {
             viewModel.refreshQuotaCounters()
         }
