@@ -24,10 +24,11 @@ make dmg
 open dist/YapLite.app
 ```
 
-## License & Pricing Model
+## Plans & Licensing
 
-- **100% Open Source & Free Forever Core:** Local system + mic recording, Apple Silicon `MOSS` speaker diarization, 10+ hour file import, and **Transcript Studio** are completely free forever with zero limits.
-- **Included Free Trial + One-Time Lifetime License:** Pre-built releases include **20 free AI CLI & custom-prompt runs** out of the box, and unlock unlimited runs forever with a single offline-verified Ed25519 serial key (`YAP1-…` or 1-click `yaplite://activate?key=…` magic link—zero phone-home servers). See [docs/LICENSING.md](docs/LICENSING.md) for key generation & webhook details.
+- **Starter (`$0` — No Email / No Account):** Record & diarize locally up to **30 minutes per meeting**, **2 meetings/week** (`10/month`).
+- **Free Account (`$0` — Verified Email Magic Link):** Enter your email once in *Preferences → License* (or on the web) to unlock **1-hour meetings × 50 meetings/month**.
+- **Lifetime Pro (One-Time License):** Unlocks **unlimited multi-hour meeting length**, **unlimited meetings**, and **AI CLI Notes + Custom Example-to-Prompt Templates** (`claude`, `codex`, `gemini`, `agy`, `ollama`) with an offline-verified Ed25519 serial key (`YAP1-…` or `yaplite://activate?key=…`—no account required). See [docs/LICENSING.md](docs/LICENSING.md) and [cloudflare-licensing/](cloudflare-licensing/).
 
 ## macOS Permissions (First Run)
 

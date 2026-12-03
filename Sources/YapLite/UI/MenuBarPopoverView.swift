@@ -72,6 +72,25 @@ struct MenuBarPopoverView: View {
 
             Spacer()
 
+            if let update = viewModel.availableUpdate {
+                Button {
+                    NSWorkspace.shared.open(update.downloadURL)
+                } label: {
+                    Text("Update v\(update.version)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(YapTheme.ember)
+                        .padding(.horizontal, 7)
+                        .frame(height: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(YapTheme.ember.opacity(0.14))
+                        )
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("Download YapLite v\(update.version)")
+            }
+
             KeycapBadge(label: viewModel.hotkeyPreset.displayString)
                 .help("Tap to latch recording, or hold to push-to-talk")
         }

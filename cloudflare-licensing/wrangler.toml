@@ -1,0 +1,21 @@
+name = "yaplite-licensing"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+FROM_EMAIL = "YapLite <noreply@yaplite.app>"
+GITHUB_RELEASE_DMG_URL = "https://github.com/mandar-karhade/YapLite/releases/latest/download/YapLite-0.1.0-arm64.dmg"
+PRO_PRICE_LABEL = "$19 one-time"
+
+# 1. Create D1 DB once: `npx wrangler d1 create yaplite-users`
+# 2. Paste the returned database_id below, then apply schema:
+#    `npx wrangler d1 execute yaplite-users --remote --file=./schema.sql`
+# 3. Set secrets:
+#    `cat ../.yaplite-signing-key.secret | npx wrangler secret put YAPLITE_SIGNING_PRIVATE_KEY`
+#    `npx wrangler secret put RESEND_API_KEY`
+#    `npx wrangler secret put STRIPE_SECRET_KEY`
+#    `npx wrangler secret put STRIPE_PRICE_ID`
+[[d1_databases]]
+binding = "DB"
+database_name = "yaplite-users"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

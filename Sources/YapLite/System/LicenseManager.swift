@@ -1,11 +1,63 @@
 import CryptoKit
 import Foundation
 
+enum PlanTier: String, Codable, Equatable {
+    case starter = "starter"       // No email: 30 min max, 2/week (10/month), no AI CLI
+    case freeAccount = "free"      // Verified email: 60 min max, 50/month, no AI CLI
+    case lifetimePro = "lifetime"  // One-time purchase: unlimited length, unlimited meetings, full AI CLI
+
+    var displayName: String {
+        switch self {
+        case .starter:
+            return "Starter (No Account)"
+        case .freeAccount:
+            return "Free Account (Verified Email)"
+        case .lifetimePro:
+            return "Lifetime Pro"
+        }
+    }
+
+    var maxMeetingDurationSeconds: Double? {
+        switch self {
+        case .starter:
+            return 30.0 * 60.0 // 30 minutes
+        case .freeAccount:
+            return 60.0 * 60.0 // 60 minutes (1 hour)
+        case .lifetimePro:
+            return nil // Unlimited (10+ hour rolling windows)
+        }
+    }
+
+    var weeklyMeetingLimit: Int? {
+        switch self {
+        case .starter:
+            return 2
+        case .freeAccount, .lifetimePro:
+            return nil
+        }
+    }
+
+    var monthlyMeetingLimit: Int? {
+        switch self {
+        case .starter:
+            return 10
+        case .freeAccount:
+            return 50
+        case .lifetimePro:
+            return nil
+        }
+    }
+
+    var allowsAICLI: Bool {
+        self == .lifetimePro
+    }
+}
+
 struct VerifiedLicenseInfo: Codable, Equatable {
     let serialKey: String
     let subject: String
     let issuedAt: Date
-    let tier: String
+    let tier: PlanTier
 }
 
 private struct SignedLicensePayload: Codable {
@@ -15,11 +67,18 @@ private struct SignedLicensePayload: Codable {
     let tier: String
 }
 
+enum QuotaCheckResult: Equatable {
+    case allowed
+    case blockedReason(String)
+}
+
 enum LicenseValidationError: Error, LocalizedError {
     case emptyKey
     case malformedSerial
     case invalidSignature
     case unsupportedVersion
+    case invalidEmail
+    case portalError(String)
 
     var errorDescription: String? {
         switch self {
@@ -31,33 +90,122 @@ enum LicenseValidationError: Error, LocalizedError {
             return "License signature verification failed."
         case .unsupportedVersion:
             return "This license key requires a newer version of YapLite."
+        case .invalidEmail:
+            return "Enter a valid email address to receive your free 50/month activation link."
+        case .portalError(let msg):
+            return msg
         }
     }
 }
 
 enum LicenseManager {
-    /// Ed25519 public key corresponding to your offline `.yaplite-signing-key.secret`.
-    /// Safe to publish openly in open-source code—only the private key can mint valid signatures.
+    /// Ed25519 public key corresponding to `.yaplite-signing-key.secret`.
     static let publicKeyBase64 = "Bn66mLiHCNWfnWBq0J6r0eBamGCmuDclyQrkDkm7/Ck="
 
-    /// Update this URL to your Stripe / Polar.sh / Lemon Squeezy checkout page when ready.
-    static let purchasePortalURL = URL(string: "https://github.com/mandar-karhade/YapLite#license")!
-
-    /// Generous built-in free AI CLI & custom-prompt runs before requiring a one-time license.
-    /// Local audio capture + MOSS speaker diarization + Transcript Studio remain 100% free forever.
-    static let freeAIRunsIncluded = 20
+    /// Base URL of your Cloudflare Worker licensing portal (update once deployed with `wrangler deploy`).
+    static let licensingPortalBaseURL = URL(string: "https://license.yaplite.app")!
+    static let purchasePortalURL = URL(string: "https://license.yaplite.app/#pro")!
 
     private static let storedKeyDefaultsKey = "yaplite.licenseKey"
-    private static let aiRunsUsedDefaultsKey = "yaplite.aiRunsUsed"
+    private static let meetingTimestampsDefaultsKey = "yaplite.completedMeetingTimestamps"
 
-    static var aiRunsUsed: Int {
-        max(0, UserDefaults.standard.integer(forKey: aiRunsUsedDefaultsKey))
+    // MARK: - Meeting Usage Ledger (Weekly & Monthly Quotas)
+
+    private static func loadRecentTimestamps(now: Date = Date()) -> [TimeInterval] {
+        let raw = UserDefaults.standard.array(forKey: meetingTimestampsDefaultsKey) as? [TimeInterval] ?? []
+        let sixtyDaysAgo = now.timeIntervalSince1970 - (62.0 * 86_400.0)
+        return raw.filter { $0 >= sixtyDaysAgo }
     }
 
-    static func recordAIRunUsed() {
-        let next = aiRunsUsed + 1
-        UserDefaults.standard.set(next, forKey: aiRunsUsedDefaultsKey)
+    static func recordCompletedMeeting(at date: Date = Date()) {
+        var stamps = loadRecentTimestamps(now: date)
+        stamps.append(date.timeIntervalSince1970)
+        UserDefaults.standard.set(stamps, forKey: meetingTimestampsDefaultsKey)
     }
+
+    static func meetingsUsedThisWeek(now: Date = Date()) -> Int {
+        let cal = Calendar.current
+        guard let weekInterval = cal.dateInterval(of: .weekOfYear, for: now) else { return 0 }
+        let start = weekInterval.start.timeIntervalSince1970
+        return loadRecentTimestamps(now: now).filter { $0 >= start }.count
+    }
+
+    static func meetingsUsedThisMonth(now: Date = Date()) -> Int {
+        let cal = Calendar.current
+        guard let monthInterval = cal.dateInterval(of: .month, for: now) else { return 0 }
+        let start = monthInterval.start.timeIntervalSince1970
+        return loadRecentTimestamps(now: now).filter { $0 >= start }.count
+    }
+
+    static func checkCanStartMeeting(for tier: PlanTier, now: Date = Date()) -> QuotaCheckResult {
+        if let weekMax = tier.weeklyMeetingLimit {
+            let weekUsed = meetingsUsedThisWeek(now: now)
+            if weekUsed >= weekMax {
+                return .blockedReason(
+                    "Starter limit reached (\(weekUsed)/\(weekMax) meetings this week). Verify your email in Preferences → License for 50 one-hour meetings/month free, or unlock Lifetime Pro."
+                )
+            }
+        }
+
+        if let monthMax = tier.monthlyMeetingLimit {
+            let monthUsed = meetingsUsedThisMonth(now: now)
+            if monthUsed >= monthMax {
+                if tier == .starter {
+                    return .blockedReason(
+                        "Starter monthly limit reached (\(monthUsed)/\(monthMax) meetings). Verify your email in Preferences → License for 50 meetings/month free, or unlock Lifetime Pro."
+                    )
+                } else {
+                    return .blockedReason(
+                        "Free Account monthly limit reached (\(monthUsed)/\(monthMax) meetings this month). Upgrade to a one-time Lifetime Pro license for unlimited meetings & AI CLI notes."
+                    )
+                }
+            }
+        }
+
+        return .allowed
+    }
+
+    // MARK: - Cloudflare Worker Free-Pass Request (`POST /api/free-pass`)
+
+    static func requestFreeEmailPass(email: String) async throws -> String {
+        let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard clean.contains("@"), clean.contains("."), clean.count >= 5 else {
+            throw LicenseValidationError.invalidEmail
+        }
+
+        var request = URLRequest(url: licensingPortalBaseURL.appendingPathComponent("api/free-pass"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["email": clean])
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw LicenseValidationError.portalError(
+                "Could not reach licensing portal (\(licensingPortalBaseURL.host ?? "")). Deploy your Cloudflare Worker or paste a YAP1-… key directly."
+            )
+        }
+
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if status >= 200 && status < 300 {
+                return (json["message"] as? String) ?? "Check \(clean) for your 1-click yaplite://activate link!"
+            }
+            if let errMsg = json["error"] as? String {
+                throw LicenseValidationError.portalError(errMsg)
+            }
+        }
+
+        guard status >= 200 && status < 300 else {
+            throw LicenseValidationError.portalError("Licensing service returned HTTP \(status).")
+        }
+        return "Check \(clean) for your 1-click yaplite://activate link!"
+    }
+
+    // MARK: - Offline Ed25519 Token Storage & Verification
 
     static func loadStoredLicense() -> VerifiedLicenseInfo? {
         guard let raw = UserDefaults.standard.string(forKey: storedKeyDefaultsKey),
@@ -77,7 +225,6 @@ enum LicenseManager {
         UserDefaults.standard.removeObject(forKey: storedKeyDefaultsKey)
     }
 
-    /// Extracts the `key` parameter from a `yaplite://activate?key=YAP1-...` URL, or returns the trimmed input.
     static func extractCandidateKey(from rawInput: String) -> String {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: trimmed),
@@ -129,11 +276,21 @@ enum LicenseManager {
             throw LicenseValidationError.unsupportedVersion
         }
 
+        let mappedTier: PlanTier
+        switch decoded.tier.lowercased() {
+        case "lifetime", "pro":
+            mappedTier = .lifetimePro
+        case "free", "free_account", "free_50":
+            mappedTier = .freeAccount
+        default:
+            mappedTier = .freeAccount
+        }
+
         return VerifiedLicenseInfo(
             serialKey: candidate,
             subject: decoded.sub,
             issuedAt: Date(timeIntervalSince1970: TimeInterval(decoded.iat)),
-            tier: decoded.tier
+            tier: mappedTier
         )
     }
 }

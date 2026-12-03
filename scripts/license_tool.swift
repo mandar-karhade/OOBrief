@@ -56,6 +56,8 @@ case "init":
 
 case "issue":
     let subject = args.count > 1 ? args[1] : "Licensed User"
+    let tierArg = (args.count > 2 ? args[2] : "lifetime").lowercased()
+    let tier = (tierArg == "free") ? "free" : "lifetime"
     let privB64: String
     if let envKey = ProcessInfo.processInfo.environment["YAPLITE_SIGNING_PRIVATE_KEY"], !envKey.isEmpty {
         privB64 = envKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,7 +79,7 @@ case "issue":
         v: 1,
         sub: subject,
         iat: Int(Date().timeIntervalSince1970),
-        tier: "lifetime"
+        tier: tier
     )
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]

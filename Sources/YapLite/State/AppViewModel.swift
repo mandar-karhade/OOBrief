@@ -91,7 +91,12 @@ final class AppViewModel: ObservableObject {
     @Published var permissionBanner: String? = nil
     @Published private(set) var toastMessage: String? = nil
     @Published private(set) var verifiedLicense: VerifiedLicenseInfo? = nil
-    @Published private(set) var aiRunsUsed: Int = 0
+    @Published private(set) var meetingsUsedThisWeek: Int = 0
+    @Published private(set) var meetingsUsedThisMonth: Int = 0
+    @Published private(set) var isRequestingFreePass: Bool = false
+    @Published private(set) var availableUpdate: AvailableAppUpdate? = nil
+    @Published private(set) var isCheckingForUpdates: Bool = false
+    @Published var updateCheckFeedback: String? = nil
 
     // MARK: - Sessions & Playback
 
@@ -196,7 +201,8 @@ final class AppViewModel: ObservableObject {
         }
 
         self.verifiedLicense = LicenseManager.loadStoredLicense()
-        self.aiRunsUsed = LicenseManager.aiRunsUsed
+        self.meetingsUsedThisWeek = LicenseManager.meetingsUsedThisWeek()
+        self.meetingsUsedThisMonth = LicenseManager.meetingsUsedThisMonth()
 
         migrateLegacyAppSupportIfNeeded()
         loadHistory()
@@ -204,20 +210,68 @@ final class AppViewModel: ObservableObject {
         bindGlobalHotkey()
         bindIncomingURLObserver()
         warmUpModelSilently()
+        checkForAppUpdates(manual: false)
     }
 
-    // MARK: - License & Magic Link Activation (`yaplite://activate?key=YAP1-...`)
+    // MARK: - 3-Tier Plan, Quotas, Magic Links & Updates
+
+    var activePlanTier: PlanTier {
+        verifiedLicense?.tier ?? .starter
+    }
 
     var isProLicensed: Bool {
-        verifiedLicense != nil
-    }
-
-    var freeAIRunsRemaining: Int {
-        max(0, LicenseManager.freeAIRunsIncluded - aiRunsUsed)
+        activePlanTier == .lifetimePro
     }
 
     var canRunAIFeatures: Bool {
-        isProLicensed || freeAIRunsRemaining > 0
+        activePlanTier.allowsAICLI
+    }
+
+    func refreshQuotaCounters() {
+        meetingsUsedThisWeek = LicenseManager.meetingsUsedThisWeek()
+        meetingsUsedThisMonth = LicenseManager.meetingsUsedThisMonth()
+    }
+
+    func checkForAppUpdates(manual: Bool = true) {
+        guard !isCheckingForUpdates else { return }
+        if manual {
+            updateCheckFeedback = nil
+            isCheckingForUpdates = true
+        }
+        Task {
+            do {
+                let update = try await UpdateChecker.checkForUpdates(manual: manual)
+                self.isCheckingForUpdates = false
+                if let update {
+                    self.availableUpdate = update
+                    if manual {
+                        self.updateCheckFeedback = "YapLite \(update.version) is available!"
+                    }
+                } else if manual {
+                    self.updateCheckFeedback = "You're on the latest version (v\(UpdateChecker.currentVersion))."
+                }
+            } catch {
+                self.isCheckingForUpdates = false
+                if manual {
+                    self.updateCheckFeedback = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func requestFreeEmailPass(email: String, completion: @escaping (Result<String, Error>) -> Void) {
+        guard !isRequestingFreePass else { return }
+        isRequestingFreePass = true
+        Task {
+            do {
+                let msg = try await LicenseManager.requestFreeEmailPass(email: email)
+                self.isRequestingFreePass = false
+                completion(.success(msg))
+            } catch {
+                self.isRequestingFreePass = false
+                completion(.failure(error))
+            }
+        }
     }
 
     private func bindIncomingURLObserver() {
@@ -241,7 +295,7 @@ final class AppViewModel: ObservableObject {
                 let info = try LicenseManager.activate(input: url.absoluteString)
                 self.verifiedLicense = info
                 self.errorMessage = nil
-                self.showTransientToast("License activated (\(info.subject))")
+                self.showTransientToast("\(info.tier.displayName) activated (\(info.subject))")
             } catch {
                 self.errorMessage = error.localizedDescription
                 self.showTransientToast("Invalid license link")
@@ -254,7 +308,7 @@ final class AppViewModel: ObservableObject {
         let info = try LicenseManager.activate(input: input)
         self.verifiedLicense = info
         self.errorMessage = nil
-        self.showTransientToast("Lifetime license activated")
+        self.showTransientToast("\(info.tier.displayName) activated")
         return info
     }
 
@@ -264,20 +318,12 @@ final class AppViewModel: ObservableObject {
         self.showTransientToast("License removed from this Mac")
     }
 
-    private func consumeAIRunOrReportLimit() -> Bool {
-        if isProLicensed { return true }
-        guard freeAIRunsRemaining > 0 else {
-            preferencesSelectedTab = 2
-            errorMessage = "Free AI trial runs used (\(LicenseManager.freeAIRunsIncluded)/\(LicenseManager.freeAIRunsIncluded)). Enter a one-time license key in Preferences → License to unlock unlimited CLI notes & custom prompts."
-            return false
-        }
-        return true
-    }
-
-    private func markAIRunCompleted() {
-        guard !isProLicensed else { return }
-        LicenseManager.recordAIRunUsed()
-        aiRunsUsed = LicenseManager.aiRunsUsed
+    private func ensureAICLIAllowedOrReport() -> Bool {
+        if activePlanTier.allowsAICLI { return true }
+        preferencesSelectedTab = 2
+        errorMessage = "AI CLI notes & custom prompt generation require a one-time Lifetime Pro license (Preferences → License)."
+        showTransientToast("Unlock Lifetime Pro for AI CLI notes")
+        return false
     }
 
     // MARK: - Global Hotkey (Tap to Latch OR Hold to Push-to-Talk)
@@ -347,6 +393,14 @@ final class AppViewModel: ObservableObject {
 
     func startRecording() {
         guard !isRecording, !isBusy else { return }
+        refreshQuotaCounters()
+        if case .blockedReason(let reason) = LicenseManager.checkCanStartMeeting(for: activePlanTier) {
+            preferencesSelectedTab = 2
+            errorMessage = reason
+            showTransientToast("Meeting limit reached — see License options")
+            return
+        }
+
         errorMessage = nil
         permissionBanner = nil
         stopPlayback()
@@ -519,8 +573,16 @@ final class AppViewModel: ObservableObject {
 
     func importAndTranscribeFile() {
         guard !isBusy, !isRecording else { return }
+        refreshQuotaCounters()
+        if case .blockedReason(let reason) = LicenseManager.checkCanStartMeeting(for: activePlanTier) {
+            preferencesSelectedTab = 2
+            errorMessage = reason
+            showTransientToast("Meeting limit reached — see License options")
+            return
+        }
+
         let panel = NSOpenPanel()
-        panel.title = "Import Audio File (Supports 10+ Hour Recordings via Rolling Windows)"
+        panel.title = "Import Audio File"
         panel.allowedContentTypes = [.audio, .wav, .mpeg4Audio, .mp3, .aiff]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -537,8 +599,27 @@ final class AppViewModel: ObservableObject {
 
         let chosen = mossPrecision
         let storagePref = audioStoragePolicy
+        let maxAllowedDuration = activePlanTier.maxMeetingDurationSeconds
+        let tierSnapshot = activePlanTier
         Task {
             do {
+                if let maxSeconds = maxAllowedDuration {
+                    let asset = AVURLAsset(url: sourceURL)
+                    let cmDuration = try await asset.load(.duration)
+                    let fileSeconds = CMTimeGetSeconds(cmDuration)
+                    if fileSeconds.isFinite && fileSeconds > (maxSeconds + 5.0) {
+                        let maxMins = Int(maxSeconds / 60.0)
+                        self.isBusy = false
+                        self.modelProgress = nil
+                        self.preferencesSelectedTab = 2
+                        let upgradeHint = (tierSnapshot == .starter)
+                            ? "Verify your email in Preferences → License for 1-hour recordings (50/mo), or unlock Lifetime Pro for 10+ hour files."
+                            : "Upgrade to a one-time Lifetime Pro license for unlimited multi-hour audio files."
+                        self.errorMessage = "Audio file is \(TranscriptSegmentRecord.formatTimestamp(fileSeconds)), which exceeds your \(maxMins)-minute \(tierSnapshot.displayName) cap. \(upgradeHint)"
+                        self.pillController.update(viewModel: self)
+                        return
+                    }
+                }
                 var savedName: String? = nil
                 if storagePref != .ramOnly {
                     let attrs = try? FileManager.default.attributesOfItem(atPath: sourceURL.path)
@@ -628,6 +709,8 @@ final class AppViewModel: ObservableObject {
         sessions.insert(session, at: 0)
         sessions.sort { $0.createdAt > $1.createdAt }
         saveHistory()
+        LicenseManager.recordCompletedMeeting()
+        refreshQuotaCounters()
 
         isBusy = false
         modelProgress = nil
@@ -650,7 +733,7 @@ final class AppViewModel: ObservableObject {
             showTransientToast("No speech detected in recording")
         }
 
-        if autoGenerateGeminiNotes && session.durationSeconds >= 30 && !session.plainText.isEmpty {
+        if autoGenerateGeminiNotes && activePlanTier.allowsAICLI && session.durationSeconds >= 30 && !session.plainText.isEmpty {
             generateGeminiNotes(for: session.id)
         }
     }
@@ -747,7 +830,7 @@ final class AppViewModel: ObservableObject {
         let trimmed = exampleOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isSynthesizingPrompt else { return }
         guard let template = promptTemplates.first(where: { $0.id == targetPromptID }) else { return }
-        guard consumeAIRunOrReportLimit() else { return }
+        guard ensureAICLIAllowedOrReport() else { return }
 
         errorMessage = nil
         isSynthesizingPrompt = true
@@ -765,7 +848,6 @@ final class AppViewModel: ObservableObject {
                     modelOverride: modelSnapshot
                 )
                 self.isSynthesizingPrompt = false
-                self.markAIRunCompleted()
                 if let idx = self.promptTemplates.firstIndex(where: { $0.id == targetPromptID }) {
                     self.promptTemplates[idx].prompt = synthesized
                 }
@@ -782,7 +864,7 @@ final class AppViewModel: ObservableObject {
         guard !summarizingSessionIDs.contains(sessionID),
               let session = sessions.first(where: { $0.id == sessionID })
         else { return }
-        guard consumeAIRunOrReportLimit() else { return }
+        guard ensureAICLIAllowedOrReport() else { return }
 
         let chosenTemplate: PromptTemplate
         if let promptID, let found = promptTemplates.first(where: { $0.id == promptID }) {
@@ -813,7 +895,6 @@ final class AppViewModel: ObservableObject {
                     modelOverride: modelSnapshot
                 )
                 self.summarizingSessionIDs.remove(sessionID)
-                self.markAIRunCompleted()
                 if let idx = self.sessions.firstIndex(where: { $0.id == sessionID }) {
                     var outputs = self.sessions[idx].promptOutputs ?? [:]
                     outputs[templateIDSnapshot] = notes
@@ -917,6 +998,17 @@ final class AppViewModel: ObservableObject {
                 self.micLevel = levels.mic
                 self.systemLevel = levels.system
                 self.recordingElapsed = levels.elapsed
+
+                if let maxSeconds = self.activePlanTier.maxMeetingDurationSeconds,
+                   levels.elapsed >= maxSeconds {
+                    let maxMins = Int(maxSeconds / 60.0)
+                    let hint = (self.activePlanTier == .starter)
+                        ? "Verify your email in Preferences → License for 1-hour × 50/mo free, or unlock Lifetime Pro."
+                        : "Unlock Lifetime Pro for unlimited multi-hour recordings."
+                    self.errorMessage = "Reached \(maxMins)-minute \(self.activePlanTier.displayName) cap — saving & transcribing your recording now! \(hint)"
+                    self.stopAndTranscribe()
+                    return
+                }
 
                 let stats = self.captureEngine.systemTapStats
                 if self.captureMode.usesSystemAudio,

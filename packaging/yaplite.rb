@@ -1,6 +1,6 @@
 cask "yaplite" do
   version "0.1.0"
-  sha256 "4b18b7d2eec9688d25e40e8817e01eefdee25e285aee9195743e6c8e9fe4f911"
+  sha256 "15034a48c55b511dc18ee40766803684c0c19160497440dd89564d52cedc50aa"
 
   url "https://github.com/mandar-karhade/YapLite/releases/download/v#{version}/YapLite-#{version}-arm64.dmg"
   name "YapLite"
