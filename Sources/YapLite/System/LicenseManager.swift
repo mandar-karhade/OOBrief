@@ -1,17 +1,54 @@
 import CryptoKit
 import Foundation
+import IOKit
+
+enum LocalDeviceID {
+    static let current: String = {
+        let rawUUID: String
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        if service != 0 {
+            defer { IOObjectRelease(service) }
+            if let prop = IORegistryEntryCreateCFProperty(
+                service,
+                "IOPlatformUUID" as CFString,
+                kCFAllocatorDefault,
+                0
+            )?.takeRetainedValue() as? String, !prop.isEmpty {
+                rawUUID = prop
+            } else {
+                rawUUID = fallbackInstallID()
+            }
+        } else {
+            rawUUID = fallbackInstallID()
+        }
+
+        let salted = "org.onlyoffline.oobrief.device.v1:\(rawUUID)"
+        let digest = SHA256.hash(data: Data(salted.utf8))
+        return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+    }()
+
+    private static func fallbackInstallID() -> String {
+        let key = "oobrief.fallbackInstallUUID"
+        if let existing = UserDefaults.standard.string(forKey: key), !existing.isEmpty {
+            return existing
+        }
+        let generated = UUID().uuidString
+        UserDefaults.standard.set(generated, forKey: key)
+        return generated
+    }
+}
 
 enum PlanTier: String, Codable, Equatable {
-    case starter = "starter"       // No email: 30 min max, 2/week (10/month), no AI CLI
-    case freeAccount = "free"      // Verified email: 60 min max, 50/month, no AI CLI
-    case lifetimePro = "lifetime"  // One-time purchase: unlimited length, unlimited meetings, full AI CLI
+    case starter = "starter"       // No email: 30 min max, 2/week (10/month), no AI Briefs
+    case freeAccount = "free"      // Verified email (1 Mac): 60 min max, 50/month, no AI Briefs
+    case lifetimePro = "lifetime"  // One-time purchase (1 Mac): unlimited length, unlimited meetings, AI Briefs
 
     var displayName: String {
         switch self {
         case .starter:
             return "Starter (No Account)"
         case .freeAccount:
-            return "Free Account (Verified Email)"
+            return "Free Account"
         case .lifetimePro:
             return "Lifetime Pro"
         }
@@ -65,6 +102,12 @@ private struct SignedLicensePayload: Codable {
     let sub: String
     let iat: Int
     let tier: String
+    let dev: String?
+}
+
+private struct AuthenticatedQuotaLedger: Codable {
+    let timestamps: [TimeInterval]
+    let mac: String
 }
 
 enum QuotaCheckResult: Equatable {
@@ -76,6 +119,7 @@ enum LicenseValidationError: Error, LocalizedError {
     case emptyKey
     case malformedSerial
     case invalidSignature
+    case wrongDevice
     case unsupportedVersion
     case invalidEmail
     case portalError(String)
@@ -88,10 +132,12 @@ enum LicenseValidationError: Error, LocalizedError {
             return "Unrecognized license key format."
         case .invalidSignature:
             return "License key verification failed."
+        case .wrongDevice:
+            return "This license is bound to a different Mac (1 license = 1 Mac)."
         case .unsupportedVersion:
             return "This license key requires a newer version of OO Brief."
         case .invalidEmail:
-            return "Enter a valid email address to receive your free 50/month activation link."
+            return "Enter a valid email address to receive your free 50/month license key."
         case .portalError(let msg):
             return msg
         }
@@ -99,7 +145,7 @@ enum LicenseValidationError: Error, LocalizedError {
 }
 
 enum LicenseManager {
-    /// Ed25519 public key corresponding to `.yaplite-signing-key.secret`.
+    /// Ed25519 public key corresponding to `.oobrief-signing-key.secret`.
     static let publicKeyBase64 = "Bn66mLiHCNWfnWBq0J6r0eBamGCmuDclyQrkDkm7/Ck="
 
     /// Base URL of the OnlyOffline licensing portal (`www.onlyoffline.org` avoids 301 POST->GET redirect).
@@ -109,18 +155,73 @@ enum LicenseManager {
     private static let storedKeyDefaultsKey = "yaplite.licenseKey"
     private static let meetingTimestampsDefaultsKey = "yaplite.completedMeetingTimestamps"
 
-    // MARK: - Meeting Usage Ledger (Weekly & Monthly Quotas)
+    private static var supportDirectoryURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = base.appendingPathComponent("OOBrief", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private static var quotaLedgerFileURL: URL {
+        supportDirectoryURL.appendingPathComponent(".quota-ledger.json")
+    }
+
+    private static var backupCertificateFileURL: URL {
+        supportDirectoryURL.appendingPathComponent(".license-cert")
+    }
+
+    // MARK: - Device-Authenticated Meeting Usage Ledger (Weekly & Monthly Quotas)
+
+    private static func computeLedgerMAC(for timestamps: [TimeInterval]) -> String {
+        let keyData = Data(("oobrief.quota.v1:" + LocalDeviceID.current).utf8)
+        let symKey = SymmetricKey(data: SHA256.hash(data: keyData))
+        let payload = timestamps.map { String(format: "%.0f", $0) }.joined(separator: ",")
+        let code = HMAC<SHA256>.authenticationCode(for: Data(payload.utf8), using: symKey)
+        return Data(code).base64EncodedString()
+    }
+
+    private static func loadLedgerFileTimestamps() -> [TimeInterval] {
+        guard let data = try? Data(contentsOf: quotaLedgerFileURL),
+              let ledger = try? JSONDecoder().decode(AuthenticatedQuotaLedger.self, from: data),
+              computeLedgerMAC(for: ledger.timestamps) == ledger.mac
+        else {
+            return []
+        }
+        return ledger.timestamps
+    }
+
+    private static func saveLedgerTimestamps(_ timestamps: [TimeInterval]) {
+        UserDefaults.standard.set(timestamps, forKey: meetingTimestampsDefaultsKey)
+        let ledger = AuthenticatedQuotaLedger(
+            timestamps: timestamps,
+            mac: computeLedgerMAC(for: timestamps)
+        )
+        if let data = try? JSONEncoder().encode(ledger) {
+            try? data.write(to: quotaLedgerFileURL, options: .atomic)
+        }
+    }
 
     private static func loadRecentTimestamps(now: Date = Date()) -> [TimeInterval] {
-        let raw = UserDefaults.standard.array(forKey: meetingTimestampsDefaultsKey) as? [TimeInterval] ?? []
+        let defaultsRaw = UserDefaults.standard.array(forKey: meetingTimestampsDefaultsKey) as? [TimeInterval] ?? []
+        let fileRaw = loadLedgerFileTimestamps()
         let sixtyDaysAgo = now.timeIntervalSince1970 - (62.0 * 86_400.0)
-        return raw.filter { $0 >= sixtyDaysAgo }
+        // Union rounded to whole seconds so clearing UserDefaults does not erase quota history
+        var seen = Set<Int>()
+        var merged: [TimeInterval] = []
+        for ts in (defaultsRaw + fileRaw) where ts >= sixtyDaysAgo {
+            let sec = Int(ts.rounded())
+            if seen.insert(sec).inserted {
+                merged.append(TimeInterval(sec))
+            }
+        }
+        merged.sort()
+        return merged
     }
 
     static func recordCompletedMeeting(at date: Date = Date()) {
         var stamps = loadRecentTimestamps(now: date)
-        stamps.append(date.timeIntervalSince1970)
-        UserDefaults.standard.set(stamps, forKey: meetingTimestampsDefaultsKey)
+        stamps.append(TimeInterval(Int(date.timeIntervalSince1970.rounded())))
+        saveLedgerTimestamps(stamps)
     }
 
     static func meetingsUsedThisWeek(now: Date = Date()) -> Int {
@@ -142,7 +243,7 @@ enum LicenseManager {
             let weekUsed = meetingsUsedThisWeek(now: now)
             if weekUsed >= weekMax {
                 return .blockedReason(
-                    "Starter limit reached (\(weekUsed)/\(weekMax) meetings this week). Verify your email in Preferences → License for 50 one-hour meetings/month free, or unlock Lifetime Pro."
+                    "Starter limit reached (\(weekUsed)/\(weekMax) meetings this week). Register your email in Preferences → License for 50 one-hour meetings/month free, or buy Lifetime Pro."
                 )
             }
         }
@@ -152,7 +253,7 @@ enum LicenseManager {
             if monthUsed >= monthMax {
                 if tier == .starter {
                     return .blockedReason(
-                        "Starter monthly limit reached (\(monthUsed)/\(monthMax) meetings). Verify your email in Preferences → License for 50 meetings/month free, or unlock Lifetime Pro."
+                        "Starter monthly limit reached (\(monthUsed)/\(monthMax) meetings). Register your email in Preferences → License for 50 meetings/month free, or buy Lifetime Pro."
                     )
                 } else {
                     return .blockedReason(
@@ -165,7 +266,7 @@ enum LicenseManager {
         return .allowed
     }
 
-    // MARK: - Cloudflare Worker Free-Pass Request (`POST /api/free-pass`)
+    // MARK: - Cloudflare Worker Free-Pass Request (`POST /api/oobrief/free-pass`)
 
     static func requestFreeEmailPass(email: String) async throws -> String {
         let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -177,7 +278,10 @@ enum LicenseManager {
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(["email": clean])
+        request.httpBody = try JSONEncoder().encode([
+            "email": clean,
+            "deviceId": LocalDeviceID.current
+        ])
 
         let data: Data
         let response: URLResponse
@@ -192,37 +296,105 @@ enum LicenseManager {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if status >= 200 && status < 300 {
-                return (json["message"] as? String) ?? "Check \(clean) for your 1-click oobrief://activate link!"
+                return (json["message"] as? String) ?? "Sent your license key to \(clean)!"
             }
             if let errMsg = json["error"] as? String {
                 throw LicenseValidationError.portalError(errMsg)
             }
         }
 
-        guard status >= 200 && status < 300 else {
-            throw LicenseValidationError.portalError("Licensing service returned HTTP \(status).")
-        }
-        return "Check \(clean) for your 1-click oobrief://activate link!"
+        throw LicenseValidationError.portalError("Unable to send activation link (HTTP \(status)).")
     }
 
-    // MARK: - Offline Ed25519 Token Storage & Verification
+    // MARK: - Device-Bound Activation (`OOBA-...` -> `OOB2-...`) & 100% Offline Verification
+
+    static func isCompleteActivationCode(_ rawInput: String) -> Bool {
+        let candidate = extractCandidateKey(from: rawInput).uppercased()
+        // Format: `OOBA-XXXXX-XXXXX-XXXXX-XXXXX` (28 chars)
+        return candidate.hasPrefix("OOBA-") && candidate.count == 28
+    }
+
+    static func isOnlineActivationCode(_ rawInput: String) -> Bool {
+        extractCandidateKey(from: rawInput).uppercased().hasPrefix("OOBA-")
+    }
 
     static func loadStoredLicense() -> VerifiedLicenseInfo? {
-        guard let raw = UserDefaults.standard.string(forKey: storedKeyDefaultsKey),
-              !raw.isEmpty
-        else { return nil }
-        return try? verify(input: raw)
+        if let raw = UserDefaults.standard.string(forKey: storedKeyDefaultsKey),
+           !raw.isEmpty,
+           let verified = try? verify(input: raw) {
+            return verified
+        }
+        if let backup = try? String(contentsOf: backupCertificateFileURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+           !backup.isEmpty,
+           let verified = try? verify(input: backup) {
+            UserDefaults.standard.set(verified.serialKey, forKey: storedKeyDefaultsKey)
+            return verified
+        }
+        return nil
+    }
+
+    private static func persistVerifiedCertificate(_ verified: VerifiedLicenseInfo) {
+        UserDefaults.standard.set(verified.serialKey, forKey: storedKeyDefaultsKey)
+        try? verified.serialKey.write(to: backupCertificateFileURL, atomically: true, encoding: .utf8)
     }
 
     @discardableResult
     static func activate(input: String) throws -> VerifiedLicenseInfo {
         let verified = try verify(input: input)
-        UserDefaults.standard.set(verified.serialKey, forKey: storedKeyDefaultsKey)
+        persistVerifiedCertificate(verified)
+        return verified
+    }
+
+    @discardableResult
+    static func activateAsync(input: String) async throws -> VerifiedLicenseInfo {
+        let candidate = extractCandidateKey(from: input)
+        guard !candidate.isEmpty else {
+            throw LicenseValidationError.emptyKey
+        }
+
+        if candidate.uppercased().hasPrefix("OOBA-") {
+            var request = URLRequest(url: licensingPortalBaseURL.appendingPathComponent("api/oobrief/activate-device"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 15
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode([
+                "key": candidate.uppercased(),
+                "deviceId": LocalDeviceID.current
+            ])
+
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await URLSession.shared.data(for: request)
+            } catch {
+                throw LicenseValidationError.portalError(
+                    "Internet connection is required once to bind this license key to your Mac."
+                )
+            }
+
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if status >= 200 && status < 300,
+                   let cert = json["certificate"] as? String {
+                    let verified = try verify(input: cert)
+                    persistVerifiedCertificate(verified)
+                    return verified
+                }
+                if let errMsg = json["error"] as? String {
+                    throw LicenseValidationError.portalError(errMsg)
+                }
+            }
+            throw LicenseValidationError.portalError("Could not activate license key (HTTP \(status)).")
+        }
+
+        let verified = try verify(input: candidate)
+        persistVerifiedCertificate(verified)
         return verified
     }
 
     static func deactivate() {
         UserDefaults.standard.removeObject(forKey: storedKeyDefaultsKey)
+        try? FileManager.default.removeItem(at: backupCertificateFileURL)
     }
 
     static func extractCandidateKey(from rawInput: String) -> String {
@@ -244,11 +416,17 @@ enum LicenseManager {
         }
 
         let body: String
-        if candidate.hasPrefix("OOB1-") || candidate.hasPrefix("YAP1-") {
+        let expectedVersion: Int?
+        if candidate.hasPrefix("OOB2-") {
             body = String(candidate.dropFirst(5))
+            expectedVersion = 2
+        } else if candidate.hasPrefix("OOB1-") || candidate.hasPrefix("YAP1-") {
+            body = String(candidate.dropFirst(5))
+            expectedVersion = 1
         } else {
             throw LicenseValidationError.malformedSerial
         }
+
         let parts = body.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 2 else {
             throw LicenseValidationError.malformedSerial
@@ -273,8 +451,19 @@ enum LicenseManager {
             throw LicenseValidationError.malformedSerial
         }
 
-        guard decoded.v == 1 else {
+        if let expectedVersion, decoded.v != expectedVersion {
             throw LicenseValidationError.unsupportedVersion
+        }
+        guard decoded.v == 1 || decoded.v == 2 else {
+            throw LicenseValidationError.unsupportedVersion
+        }
+
+        // Enforce 1-device-1-license offline hardware binding on v2 certificates
+        if decoded.v == 2 {
+            guard let boundDev = decoded.dev?.lowercased(),
+                  boundDev == LocalDeviceID.current else {
+                throw LicenseValidationError.wrongDevice
+            }
         }
 
         let mappedTier: PlanTier

@@ -59,13 +59,13 @@ struct FloatingRecordingPillView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(primaryLabel)
-                    .font(.system(size: 12.5, weight: .medium, design: viewModel.isRecording ? .monospaced : .default))
+                    .font(viewModel.isRecording ? YapTheme.Font.mono : YapTheme.Font.cardTitle)
                     .monospacedDigit()
                     .foregroundStyle(YapTheme.inkPrimary)
                     .lineLimit(1)
 
                 Text(secondaryLabel)
-                    .font(.system(size: 11, weight: .regular))
+                    .font(YapTheme.Font.caption)
                     .foregroundStyle(YapTheme.inkMuted)
                     .lineLimit(1)
             }

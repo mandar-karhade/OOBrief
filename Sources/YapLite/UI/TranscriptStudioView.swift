@@ -464,7 +464,7 @@ struct TranscriptStudioView: View {
         return ScrollView {
             if turns.isEmpty {
                 Text(session.plainText.isEmpty ? "No speech segments decoded" : session.plainText)
-                    .font(.system(size: 14, weight: .regular))
+                    .font(YapTheme.Font.reading)
                     .foregroundStyle(YapTheme.inkPrimary)
                     .lineSpacing(4)
                     .textSelection(.enabled)
@@ -487,11 +487,11 @@ struct TranscriptStudioView: View {
                                         .fill(speakerTint)
                                         .frame(width: 6, height: 6)
                                     Text(session.displayName(for: turn.speakerId))
-                                        .font(.system(size: 12.5, weight: .medium))
+                                        .font(YapTheme.Font.cardTitle)
                                         .foregroundStyle(speakerTint)
                                     if session.speakerAliases[turn.speakerId] != nil {
                                         Text(turn.speakerId)
-                                            .font(.system(size: 11, weight: .regular, design: .monospaced))
+                                            .font(YapTheme.Font.mono)
                                             .foregroundStyle(YapTheme.inkMuted)
                                     }
                                 }
@@ -513,13 +513,13 @@ struct TranscriptStudioView: View {
                                 ForEach(turn.segments) { segment in
                                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                                         Text(segment.compactStartLabel)
-                                            .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                                            .font(YapTheme.Font.mono)
                                             .monospacedDigit()
                                             .foregroundStyle(YapTheme.inkMuted)
                                             .frame(width: 40, alignment: .trailing)
 
                                         Text(segment.text)
-                                            .font(.system(size: 14, weight: .regular))
+                                            .font(YapTheme.Font.reading)
                                             .foregroundStyle(YapTheme.inkPrimary)
                                             .lineSpacing(4)
                                             .textSelection(.enabled)
@@ -623,10 +623,10 @@ struct TranscriptStudioView: View {
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(YapTheme.inkMuted)
             Text("No recordings yet")
-                .font(.system(size: 16, weight: .medium))
+                .font(YapTheme.Font.hero)
                 .foregroundStyle(YapTheme.inkPrimary)
             Text("Press \(viewModel.hotkeyPreset.displayString) anywhere to capture system audio and microphone locally")
-                .font(.system(size: 13))
+                .font(YapTheme.Font.body)
                 .foregroundStyle(YapTheme.inkSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
@@ -636,7 +636,7 @@ struct TranscriptStudioView: View {
                     viewModel.toggleRecordingFromUI()
                 } label: {
                     Text("Start recording")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(YapTheme.Font.cardTitle)
                         .foregroundStyle(YapTheme.primaryButtonInk)
                         .padding(.horizontal, 16)
                         .frame(height: 32)
@@ -652,7 +652,7 @@ struct TranscriptStudioView: View {
                     viewModel.isShowingPreferences = true
                 } label: {
                     Text("Preferences")
-                        .font(.system(size: 13, weight: .regular))
+                        .font(YapTheme.Font.body)
                         .foregroundStyle(YapTheme.inkPrimary)
                         .padding(.horizontal, 16)
                         .frame(height: 32)
@@ -728,13 +728,12 @@ private struct SessionTableRowView: View {
             // 4. Speakers + Preview (full-width mode)
             if !isCompact {
                 Text(speakerCountLabel)
-                    .font(.system(size: 12, weight: .regular, design: .monospaced))
-                    .monospacedDigit()
+                    .font(YapTheme.Font.caption)
                     .foregroundStyle(YapTheme.inkMuted)
                     .frame(width: 48, alignment: .trailing)
 
                 Text(session.plainText.isEmpty ? session.title : session.plainText)
-                    .font(.system(size: 13, weight: .regular))
+                    .font(YapTheme.Font.body)
                     .foregroundStyle(YapTheme.inkSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1167,12 +1166,12 @@ private struct StructuredMarkdownNotesView: View {
                     Spacer().frame(height: 4)
                 } else if line.hasPrefix("## ") {
                     Text(String(line.dropFirst(3)))
-                        .font(.system(size: 15, weight: .medium))
+                        .font(YapTheme.Font.subheading)
                         .foregroundStyle(YapTheme.inkPrimary)
                         .padding(.top, 8)
                 } else if line.hasPrefix("### ") {
                     Text(String(line.dropFirst(4)))
-                        .font(.system(size: 13.5, weight: .medium))
+                        .font(YapTheme.Font.cardTitle)
                         .foregroundStyle(YapTheme.inkSecondary)
                         .padding(.top, 4)
                 } else if line.hasPrefix("- [ ] ") || line.hasPrefix("* [ ] ") {
@@ -1238,7 +1237,7 @@ struct PreferencesSheetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Preferences")
-                .font(.system(size: 16, weight: .medium))
+                .font(YapTheme.Font.title)
 
             TabView(selection: $viewModel.preferencesSelectedTab) {
                 generalSettingsTab
@@ -1333,7 +1332,7 @@ struct PreferencesSheetView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     Text("AI subscription")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(YapTheme.Font.cardTitle)
                     Picker("", selection: $viewModel.notesCLIProvider) {
                         ForEach(NotesCLIProvider.allCases) { p in
                             Text(p.title).tag(p)
@@ -1345,11 +1344,11 @@ struct PreferencesSheetView: View {
                     Spacer()
 
                     Text("Model")
-                        .font(.system(size: 12))
+                        .font(YapTheme.Font.controlRegular)
                         .foregroundStyle(.secondary)
                     TextField("Default", text: $viewModel.geminiModelOverride)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .font(viewModel.geminiModelOverride.isEmpty ? YapTheme.Font.body : YapTheme.Font.mono)
                         .frame(width: 140)
                 }
 
@@ -1359,7 +1358,7 @@ struct PreferencesSheetView: View {
                         .fill(cliPath != nil ? YapTheme.positive : YapTheme.danger)
                         .frame(width: 7, height: 7)
                     Text(cliPath != nil ? "Detected \(viewModel.notesCLIProvider.shortName): \(cliPath!)" : "\(viewModel.notesCLIProvider.shortName) CLI not found")
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .font(YapTheme.Font.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -1374,7 +1373,7 @@ struct PreferencesSheetView: View {
                     Spacer()
 
                     Toggle("Auto-run default prompt ≥ 30s", isOn: $viewModel.autoGenerateGeminiNotes)
-                        .font(.system(size: 12))
+                        .font(YapTheme.Font.controlRegular)
                 }
             }
             .padding(10)
@@ -1585,23 +1584,27 @@ struct PreferencesSheetView: View {
     private func describeAppliedLicense(_ info: VerifiedLicenseInfo) -> String {
         switch info.tier {
         case .freeAccount:
-            return "✓ Free Account license applied (\(info.subject)): 50 meetings/month, up to 1 hour each."
+            return "✓ Free Account license applied (\(info.subject)): 50 meetings/month, up to 1 hour each (bound to this Mac)."
         case .lifetimePro:
-            return "✓ Lifetime Pro license applied (\(info.subject)): Unlimited meetings, unlimited length & AI Briefs unlocked."
+            return "✓ Lifetime Pro license applied (\(info.subject)): Unlimited meetings, unlimited length & AI Briefs unlocked (bound to this Mac)."
         case .starter:
             return "✓ Starter plan active."
         }
     }
 
     private func applyEnteredLicenseKey(_ raw: String) {
-        do {
-            let info = try viewModel.activateLicense(input: raw)
-            serialInputDraft = ""
-            licenseFeedbackIsPositive = true
-            licenseStatusFeedback = describeAppliedLicense(info)
-        } catch {
-            licenseFeedbackIsPositive = false
-            licenseStatusFeedback = error.localizedDescription
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        viewModel.activateLicenseAsync(input: trimmed) { result in
+            switch result {
+            case .success(let info):
+                serialInputDraft = ""
+                licenseFeedbackIsPositive = true
+                licenseStatusFeedback = describeAppliedLicense(info)
+            case .failure(let err):
+                licenseFeedbackIsPositive = false
+                licenseStatusFeedback = err.localizedDescription
+            }
         }
     }
 
@@ -1616,11 +1619,11 @@ struct PreferencesSheetView: View {
                         .frame(width: 8, height: 8)
 
                     Text(tier.displayName)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(YapTheme.Font.cardTitle)
 
                     if let info = viewModel.verifiedLicense {
                         Text("· \(info.subject)")
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(YapTheme.Font.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -1639,15 +1642,15 @@ struct PreferencesSheetView: View {
                 switch tier {
                 case .starter:
                     Text("This week: \(viewModel.meetingsUsedThisWeek)/2 meetings  ·  This month: \(viewModel.meetingsUsedThisMonth)/10  ·  Max 30 min each  ·  AI Briefs locked")
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(YapTheme.Font.caption)
                         .foregroundStyle(.secondary)
                 case .freeAccount:
                     Text("This month: \(viewModel.meetingsUsedThisMonth)/50 meetings  ·  Max 1 hour each  ·  AI Briefs locked")
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(YapTheme.Font.caption)
                         .foregroundStyle(.secondary)
                 case .lifetimePro:
                     Text("Unlimited meeting length (10+ hrs)  ·  Unlimited meetings  ·  AI Briefs & Custom Templates")
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(YapTheme.Font.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -1661,15 +1664,15 @@ struct PreferencesSheetView: View {
             if tier == .starter {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Register Email to Increase Limits ($0)")
-                        .font(.system(size: 12.5, weight: .medium))
-                    Text("Unlock 50 meetings/month, up to 1 hour each. Sends a free license key to your inbox.")
-                        .font(.system(size: 11.5))
+                        .font(YapTheme.Font.cardTitle)
+                    Text("Unlock 50 meetings/month, up to 1 hour each (1 Mac per email). Sends a free license key to your inbox.")
+                        .font(YapTheme.Font.caption)
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 8) {
                         TextField("you@example.com", text: $freePassEmailDraft)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12))
+                            .font(YapTheme.Font.body)
 
                         Button {
                             viewModel.requestFreeEmailPass(email: freePassEmailDraft) { result in
@@ -1707,10 +1710,10 @@ struct PreferencesSheetView: View {
             if tier != .lifetimePro {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Lifetime Pro ($12 + tax Early Supporter)")
-                            .font(.system(size: 12.5, weight: .medium))
-                        Text("Unlimited meeting length, unlimited meetings, and AI Briefs (Gemini, Codex, Claude).")
-                            .font(.system(size: 11.5))
+                        Text("Lifetime Pro ($12 + tax Early Supporter · 1 Mac)")
+                            .font(YapTheme.Font.cardTitle)
+                        Text("One-time license for 1 Mac. Unlimited meeting length, unlimited meetings, and AI Briefs (Gemini, Codex, Claude).")
+                            .font(YapTheme.Font.caption)
                             .foregroundStyle(.secondary)
                     }
 
@@ -1731,33 +1734,42 @@ struct PreferencesSheetView: View {
             // 4. Dedicated Universal License Key Input Card (auto-detects & applies on paste)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Enter License Key")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(YapTheme.Font.cardTitle)
                 Text("Paste your Free Account or Lifetime Pro key below.")
-                    .font(.system(size: 11.5))
+                    .font(YapTheme.Font.caption)
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 8) {
                     TextField("Paste license key", text: $serialInputDraft)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(serialInputDraft.isEmpty ? YapTheme.Font.body : YapTheme.Font.mono)
                         .onChange(of: serialInputDraft) { _, newValue in
                             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !trimmed.isEmpty else { return }
-                            if (try? LicenseManager.verify(input: trimmed)) != nil {
+                            guard !trimmed.isEmpty, !viewModel.isActivatingLicense else { return }
+                            if LicenseManager.isCompleteActivationCode(trimmed) || (try? LicenseManager.verify(input: trimmed)) != nil {
                                 applyEnteredLicenseKey(trimmed)
                             }
                         }
 
-                    Button("Apply Key") {
+                    Button {
                         applyEnteredLicenseKey(serialInputDraft)
+                    } label: {
+                        if viewModel.isActivatingLicense {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Text("Apply Key")
+                        }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(serialInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(
+                        viewModel.isActivatingLicense
+                            || serialInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
                 }
 
                 if let feedback = licenseStatusFeedback {
                     Text(feedback)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(YapTheme.Font.captionMedium)
                         .foregroundStyle(licenseFeedbackIsPositive ? YapTheme.positive : YapTheme.danger)
                         .padding(.top, 2)
                 }
@@ -1773,7 +1785,7 @@ struct PreferencesSheetView: View {
             // App Version & Update Checker Bar
             HStack(spacing: 10) {
                 Text("OO Brief v\(UpdateChecker.currentVersion)")
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(YapTheme.Font.caption)
                     .foregroundStyle(.secondary)
 
                 if let update = viewModel.availableUpdate {
@@ -1798,7 +1810,7 @@ struct PreferencesSheetView: View {
 
                 if let updateMsg = viewModel.updateCheckFeedback {
                     Text(updateMsg)
-                        .font(.system(size: 11.5))
+                        .font(YapTheme.Font.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

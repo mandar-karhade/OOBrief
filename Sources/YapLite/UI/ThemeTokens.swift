@@ -53,6 +53,35 @@ enum YapTheme {
     static let positive = adaptive(darkHex: 0x4CC38A, lightHex: 0x16A34A)
     static let danger = adaptive(darkHex: 0xE5484D, lightHex: 0xDC2626)
 
+    // MARK: - Unified Typography Scale (New York Editorial Serif + SF Pro UI + Strict SF Mono)
+
+    enum Font {
+        /// 26pt New York editorial serif for empty-state hero moments (echoes OnlyOffline Vault)
+        static let hero = SwiftUI.Font.system(size: 26, weight: .regular, design: .serif)
+        /// 18pt New York editorial serif for window/sheet/popover titles (`Preferences`, `OO Brief`)
+        static let title = SwiftUI.Font.system(size: 18, weight: .medium, design: .serif)
+        /// 15pt New York editorial serif for document/brief headings
+        static let subheading = SwiftUI.Font.system(size: 15, weight: .medium, design: .serif)
+        /// 13pt SF Pro medium for card headers, active labels, and primary buttons
+        static let cardTitle = SwiftUI.Font.system(size: 13, weight: .medium, design: .default)
+        /// 13pt SF Pro regular for standard UI controls, table cells, and input fields
+        static let body = SwiftUI.Font.system(size: 13, weight: .regular, design: .default)
+        /// 14pt SF Pro regular for long-form transcript and brief reading
+        static let reading = SwiftUI.Font.system(size: 14, weight: .regular, design: .default)
+        /// 12pt SF Pro medium for compact toolbar/segmented controls
+        static let control = SwiftUI.Font.system(size: 12, weight: .medium, design: .default)
+        /// 12pt SF Pro regular for secondary UI controls
+        static let controlRegular = SwiftUI.Font.system(size: 12, weight: .regular, design: .default)
+        /// 11.5pt SF Pro with monospaced digits for quota lines, helper copy, and version strings (no SF Mono prose)
+        static let caption = SwiftUI.Font.system(size: 11.5, weight: .regular, design: .default).monospacedDigit()
+        /// 11.5pt SF Pro medium with monospaced digits for status feedback and badges
+        static let captionMedium = SwiftUI.Font.system(size: 11.5, weight: .medium, design: .default).monospacedDigit()
+        /// 11.5pt SF Mono strictly for timestamps (`[02:14]`), shortcut keycaps, CLI paths, and raw license keys
+        static let mono = SwiftUI.Font.system(size: 11.5, weight: .regular, design: .monospaced)
+        /// 11pt SF Mono medium for keycap badges
+        static let monoBadge = SwiftUI.Font.system(size: 11, weight: .medium, design: .monospaced)
+    }
+
     /// Speaker distinction within the warm studio world (Speaker 1 gets Ember, others get calm warm neutrals/ochre/sage)
     static func speakerColor(for speakerId: String) -> Color {
         let digits = speakerId.filter(\.isNumber)
@@ -77,7 +106,7 @@ struct KeycapBadge: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .font(YapTheme.Font.monoBadge)
             .foregroundStyle(YapTheme.inkSecondary)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
@@ -102,7 +131,7 @@ struct SegmentedStudioMeter: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(label)
-                .font(.system(size: 11, weight: .regular, design: .monospaced))
+                .font(YapTheme.Font.mono)
                 .foregroundStyle(YapTheme.inkMuted)
                 .frame(width: 44, alignment: .leading)
 
@@ -149,7 +178,7 @@ struct QuietSegmentedPicker<T: Hashable & Identifiable>: View {
                     }
                 } label: {
                     Text(title(option))
-                        .font(.system(size: 12, weight: active ? .medium : .regular))
+                        .font(active ? YapTheme.Font.control : YapTheme.Font.controlRegular)
                         .foregroundStyle(active ? YapTheme.inkPrimary : YapTheme.inkMuted)
                         .padding(.horizontal, 12)
                         .frame(height: 24)

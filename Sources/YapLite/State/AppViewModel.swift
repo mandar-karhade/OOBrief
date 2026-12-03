@@ -100,6 +100,7 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var meetingsUsedThisWeek: Int = 0
     @Published private(set) var meetingsUsedThisMonth: Int = 0
     @Published private(set) var isRequestingFreePass: Bool = false
+    @Published private(set) var isActivatingLicense: Bool = false
     @Published private(set) var availableUpdate: AvailableAppUpdate? = nil
     @Published private(set) var isCheckingForUpdates: Bool = false
     @Published var updateCheckFeedback: String? = nil
@@ -306,14 +307,15 @@ final class AppViewModel: ObservableObject {
         guard scheme == "oobrief" || scheme == "yaplite" else { return }
         let host = url.host?.lowercased() ?? ""
         if host == "activate" || url.absoluteString.contains("key=") {
-            do {
-                let info = try LicenseManager.activate(input: url.absoluteString)
-                self.verifiedLicense = info
-                self.errorMessage = nil
-                self.showTransientToast("\(info.tier.displayName) activated (\(info.subject))")
-            } catch {
-                self.errorMessage = error.localizedDescription
-                self.showTransientToast("Invalid license link")
+            activateLicenseAsync(input: url.absoluteString) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let info):
+                    self.showTransientToast("\(info.tier.displayName) activated (\(info.subject))")
+                case .failure(let err):
+                    self.errorMessage = err.localizedDescription
+                    self.showTransientToast("License activation failed")
+                }
             }
         }
     }
@@ -325,6 +327,31 @@ final class AppViewModel: ObservableObject {
         self.errorMessage = nil
         self.showTransientToast("\(info.tier.displayName) activated")
         return info
+    }
+
+    func activateLicenseAsync(
+        input: String,
+        completion: @escaping (Result<VerifiedLicenseInfo, Error>) -> Void
+    ) {
+        guard !isActivatingLicense else { return }
+        isActivatingLicense = true
+        Task {
+            do {
+                let info = try await LicenseManager.activateAsync(input: input)
+                await MainActor.run {
+                    self.isActivatingLicense = false
+                    self.verifiedLicense = info
+                    self.errorMessage = nil
+                    self.showTransientToast("\(info.tier.displayName) activated")
+                    completion(.success(info))
+                }
+            } catch {
+                await MainActor.run {
+                    self.isActivatingLicense = false
+                    completion(.failure(error))
+                }
+            }
+        }
     }
 
     func deactivateLicense() {

@@ -57,7 +57,7 @@ struct MenuBarPopoverView: View {
     private var headerSection: some View {
         HStack(alignment: .center, spacing: 8) {
             Text("OO Brief")
-                .font(.system(size: 15, weight: .medium))
+                .font(YapTheme.Font.title)
                 .foregroundStyle(YapTheme.inkPrimary)
 
             HStack(spacing: 5) {
@@ -66,7 +66,7 @@ struct MenuBarPopoverView: View {
                     .frame(width: 6, height: 6)
 
                 Text(viewModel.isModelWarmInRAM ? "Ready" : "Loading")
-                    .font(.system(size: 11.5, weight: .regular))
+                    .font(YapTheme.Font.caption)
                     .foregroundStyle(YapTheme.inkMuted)
             }
 
@@ -77,7 +77,7 @@ struct MenuBarPopoverView: View {
                     NSWorkspace.shared.open(update.downloadURL)
                 } label: {
                     Text("Update v\(update.version)")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(YapTheme.Font.captionMedium)
                         .foregroundStyle(YapTheme.ember)
                         .padding(.horizontal, 7)
                         .frame(height: 20)
@@ -118,12 +118,12 @@ struct MenuBarPopoverView: View {
                     }
 
                     Text(recordTitle)
-                        .font(.system(size: 13.5, weight: .medium))
+                        .font(YapTheme.Font.cardTitle)
 
                     Spacer()
 
                     Text(recordRightMeta)
-                        .font(.system(size: 11.5, weight: .regular, design: viewModel.isRecording ? .monospaced : .default))
+                        .font(viewModel.isRecording ? YapTheme.Font.mono : YapTheme.Font.caption)
                         .monospacedDigit()
                         .opacity(viewModel.isRecording ? 0.92 : 0.65)
                 }
@@ -211,7 +211,7 @@ struct MenuBarPopoverView: View {
     private var sourceSelectorGroup: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Audio source")
-                .font(.system(size: 12, weight: .regular))
+                .font(YapTheme.Font.captionMedium)
                 .foregroundStyle(YapTheme.inkMuted)
 
             VStack(spacing: 2) {
@@ -226,12 +226,12 @@ struct MenuBarPopoverView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: cleanSymbol(for: mode))
-                                .font(.system(size: 13, weight: .regular))
+                                .font(YapTheme.Font.body)
                                 .foregroundStyle(selected ? YapTheme.inkPrimary : YapTheme.inkMuted)
                                 .frame(width: 18, alignment: .center)
 
                             Text(mode.title)
-                                .font(.system(size: 13, weight: selected ? .medium : .regular))
+                                .font(selected ? YapTheme.Font.cardTitle : YapTheme.Font.body)
                                 .foregroundStyle(selected ? YapTheme.inkPrimary : YapTheme.inkSecondary)
 
                             Spacer()
@@ -284,19 +284,18 @@ struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Latest")
-                    .font(.system(size: 12, weight: .regular))
+                    .font(YapTheme.Font.captionMedium)
                     .foregroundStyle(YapTheme.inkMuted)
 
                 Spacer()
 
                 Text("\(TranscriptSegmentRecord.formatCompactTimestamp(session.durationSeconds)) · \(max(1, session.uniqueSpeakers.count)) spk")
-                    .font(.system(size: 11.5, weight: .regular, design: .monospaced))
-                    .monospacedDigit()
+                    .font(YapTheme.Font.caption)
                     .foregroundStyle(YapTheme.inkMuted)
             }
 
             Text(session.plainText.isEmpty ? "No speech segments" : session.plainText)
-                .font(.system(size: 13, weight: .regular))
+                .font(YapTheme.Font.body)
                 .foregroundStyle(YapTheme.inkPrimary)
                 .lineSpacing(2)
                 .lineLimit(2)
@@ -344,7 +343,7 @@ struct MenuBarPopoverView: View {
     private func popoverSecondaryButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(YapTheme.Font.control)
                 .foregroundStyle(YapTheme.inkPrimary)
                 .padding(.horizontal, 10)
                 .frame(height: 24)
