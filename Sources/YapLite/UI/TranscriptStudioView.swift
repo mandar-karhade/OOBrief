@@ -19,7 +19,6 @@ private struct SpeakerTurnGroup: Identifiable {
 struct TranscriptStudioView: View {
     @ObservedObject var viewModel: AppViewModel
     @State private var searchQuery: String = ""
-    @State private var showingSettings: Bool = false
     @State private var detailTab: DetailTabMode = .transcript
     /// Default 1/3 table - 2/3 transcript split when a row is active.
     @State private var splitRatio: CGFloat = 0.35
@@ -113,13 +112,13 @@ struct TranscriptStudioView: View {
                 .disabled(viewModel.isBusy || viewModel.isRecording)
 
                 Button {
-                    showingSettings = true
+                    viewModel.isShowingPreferences = true
                 } label: {
                     Label("Preferences", systemImage: "slider.horizontal.3")
                 }
             }
         }
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $viewModel.isShowingPreferences) {
             PreferencesSheetView(viewModel: viewModel)
         }
         .frame(minWidth: 960, minHeight: 560)
@@ -273,13 +272,13 @@ struct TranscriptStudioView: View {
                                 viewModel.selectPrompt(for: session.id, promptID: created.id)
                                 viewModel.preferencesSelectedTab = 1
                                 viewModel.expandExampleBuilderInPreferences = true
-                                showingSettings = true
+                                viewModel.isShowingPreferences = true
                             },
                             onManagePrompts: {
                                 viewModel.selectedPreferencesPromptID = activePrompt.id
                                 viewModel.preferencesSelectedTab = 1
                                 viewModel.expandExampleBuilderInPreferences = false
-                                showingSettings = true
+                                viewModel.isShowingPreferences = true
                             }
                         )
                     } label: {
@@ -398,7 +397,7 @@ struct TranscriptStudioView: View {
                         viewModel.selectPrompt(for: session.id, promptID: created.id)
                         viewModel.preferencesSelectedTab = 1
                         viewModel.expandExampleBuilderInPreferences = true
-                        showingSettings = true
+                        viewModel.isShowingPreferences = true
                     }
                 )
             }
@@ -650,7 +649,7 @@ struct TranscriptStudioView: View {
                 .focusEffectDisabled()
 
                 Button {
-                    showingSettings = true
+                    viewModel.isShowingPreferences = true
                 } label: {
                     Text("Preferences")
                         .font(.system(size: 13, weight: .regular))
@@ -1277,7 +1276,7 @@ struct PreferencesSheetView: View {
             }
         }
         .padding(20)
-        .frame(width: 720, height: 560)
+        .frame(width: 720, height: 600)
         .onAppear {
             if viewModel.expandExampleBuilderInPreferences {
                 showExampleBuilder = true
@@ -1583,35 +1582,67 @@ struct PreferencesSheetView: View {
         .padding(10)
     }
 
+    private func describeAppliedLicense(_ info: VerifiedLicenseInfo) -> String {
+        switch info.tier {
+        case .freeAccount:
+            return "✓ Free Account license applied (\(info.subject)): 50 meetings/month, up to 1 hour each."
+        case .lifetimePro:
+            return "✓ Lifetime Pro license applied (\(info.subject)): Unlimited meetings, unlimited length & AI Briefs unlocked."
+        case .starter:
+            return "✓ Starter plan active."
+        }
+    }
+
+    private func applyEnteredLicenseKey(_ raw: String) {
+        do {
+            let info = try viewModel.activateLicense(input: raw)
+            serialInputDraft = ""
+            licenseFeedbackIsPositive = true
+            licenseStatusFeedback = describeAppliedLicense(info)
+        } catch {
+            licenseFeedbackIsPositive = false
+            licenseStatusFeedback = error.localizedDescription
+        }
+    }
+
     private var licenseSettingsTab: some View {
         let tier = viewModel.activePlanTier
-        return VStack(alignment: .leading, spacing: 14) {
-            // Current Tier & Live Usage Card
+        return VStack(alignment: .leading, spacing: 12) {
+            // 1. Current Active Plan & Live Usage Card
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(tier == .lifetimePro ? YapTheme.positive : YapTheme.ember)
+                        .fill(tier == .starter ? YapTheme.ember : YapTheme.positive)
                         .frame(width: 8, height: 8)
 
                     Text(tier.displayName)
                         .font(.system(size: 14, weight: .medium))
 
-                    Spacer()
-
                     if let info = viewModel.verifiedLicense {
-                        Text(info.subject)
+                        Text("· \(info.subject)")
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    if viewModel.verifiedLicense != nil {
+                        Button("Remove Key", role: .destructive) {
+                            viewModel.deactivateLicense()
+                            licenseStatusFeedback = nil
+                        }
+                        .controlSize(.mini)
                     }
                 }
 
                 switch tier {
                 case .starter:
-                    Text("This week: \(viewModel.meetingsUsedThisWeek)/2 meetings  ·  This month: \(viewModel.meetingsUsedThisMonth)/10  ·  Max 30 min/meeting  ·  AI Briefs locked")
+                    Text("This week: \(viewModel.meetingsUsedThisWeek)/2 meetings  ·  This month: \(viewModel.meetingsUsedThisMonth)/10  ·  Max 30 min each  ·  AI Briefs locked")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                 case .freeAccount:
-                    Text("This month: \(viewModel.meetingsUsedThisMonth)/50 meetings  ·  Max 60 min/meeting  ·  AI Briefs locked")
+                    Text("This month: \(viewModel.meetingsUsedThisMonth)/50 meetings  ·  Max 1 hour each  ·  AI Briefs locked")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                 case .lifetimePro:
@@ -1626,11 +1657,14 @@ struct PreferencesSheetView: View {
                     .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
             )
 
-            // Free 50/mo Email Upgrade (shown on anonymous Starter tier)
+            // 2. Register Email ($0) to Increase Limits (shown on Starter)
             if tier == .starter {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Free Account: 1-hour meetings × 50/month ($0)")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Register Email to Increase Limits ($0)")
                         .font(.system(size: 12.5, weight: .medium))
+                    Text("Unlock 50 meetings/month, up to 1 hour each. Sends a free license key to your inbox.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
 
                     HStack(spacing: 8) {
                         TextField("you@example.com", text: $freePassEmailDraft)
@@ -1653,7 +1687,7 @@ struct PreferencesSheetView: View {
                             if viewModel.isRequestingFreePass {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Text("Send Free Link")
+                                Text("Send Free Key")
                             }
                         }
                         .disabled(
@@ -1669,38 +1703,23 @@ struct PreferencesSheetView: View {
                 )
             }
 
-            // One-Time Lifetime Pro Serial / Magic-Link Activation
+            // 3. Buy a One-Time Pro License ($12 + tax): purely purchase CTA, separate from key entry
             if tier != .lifetimePro {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Lifetime Pro ($12 + tax Early Supporter): Unlimited + AI Briefs")
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Lifetime Pro ($12 + tax Early Supporter)")
                             .font(.system(size: 12.5, weight: .medium))
-                        Spacer()
-                        Button("Buy One-Time License…") {
-                            NSWorkspace.shared.open(LicenseManager.purchasePortalURL)
-                        }
-                        .controlSize(.small)
+                        Text("Unlimited meeting length, unlimited meetings, and AI Briefs (Gemini, Codex, Claude).")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
                     }
 
-                    HStack(spacing: 8) {
-                        TextField("Paste license key", text: $serialInputDraft)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
+                    Spacer()
 
-                        Button("Activate") {
-                            do {
-                                let info = try viewModel.activateLicense(input: serialInputDraft)
-                                serialInputDraft = ""
-                                licenseFeedbackIsPositive = true
-                                licenseStatusFeedback = "Activated \(info.tier.displayName) (\(info.subject))"
-                            } catch {
-                                licenseFeedbackIsPositive = false
-                                licenseStatusFeedback = error.localizedDescription
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(serialInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Buy One-Time License…") {
+                        NSWorkspace.shared.open(LicenseManager.purchasePortalURL)
                     }
+                    .controlSize(.regular)
                 }
                 .padding(12)
                 .background(
@@ -1709,25 +1728,45 @@ struct PreferencesSheetView: View {
                 )
             }
 
-            if let feedback = licenseStatusFeedback {
-                Text(feedback)
+            // 4. Dedicated Universal License Key Input Card (auto-detects & applies on paste)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Enter License Key")
+                    .font(.system(size: 12.5, weight: .medium))
+                Text("Paste your Free Account or Lifetime Pro key below.")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(licenseFeedbackIsPositive ? YapTheme.positive : YapTheme.danger)
-            }
+                    .foregroundStyle(.secondary)
 
-            if viewModel.verifiedLicense != nil {
-                HStack {
-                    Text("License active on this Mac (no internet required).")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Remove key from this Mac", role: .destructive) {
-                        viewModel.deactivateLicense()
-                        licenseStatusFeedback = nil
+                HStack(spacing: 8) {
+                    TextField("Paste license key", text: $serialInputDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12, design: .monospaced))
+                        .onChange(of: serialInputDraft) { _, newValue in
+                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty else { return }
+                            if (try? LicenseManager.verify(input: trimmed)) != nil {
+                                applyEnteredLicenseKey(trimmed)
+                            }
+                        }
+
+                    Button("Apply Key") {
+                        applyEnteredLicenseKey(serialInputDraft)
                     }
-                    .controlSize(.mini)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(serialInputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                if let feedback = licenseStatusFeedback {
+                    Text(feedback)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(licenseFeedbackIsPositive ? YapTheme.positive : YapTheme.danger)
+                        .padding(.top, 2)
                 }
             }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(YapTheme.controlBorder, lineWidth: 1)
+            )
 
             Spacer(minLength: 4)
 

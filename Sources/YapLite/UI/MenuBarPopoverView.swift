@@ -398,7 +398,7 @@ struct MenuBarPopoverView: View {
             Spacer()
 
             Button {
-                NSApplication.shared.terminate(nil)
+                viewModel.quitApplication()
             } label: {
                 Text("Quit")
                     .font(.system(size: 12.5, weight: .regular))

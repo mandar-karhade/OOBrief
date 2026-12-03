@@ -229,7 +229,7 @@ enum LicenseManager {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: trimmed),
            let scheme = url.scheme?.lowercased(),
-           (scheme == "oobrief" || scheme == "yaplite"),
+           (scheme == "oobrief" || scheme == "yaplite" || scheme == "https" || scheme == "http"),
            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let keyParam = comps.queryItems?.first(where: { $0.name == "key" || $0.name == "license" })?.value {
             return keyParam.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -77,6 +77,7 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var summarizingSessionIDs: Set<UUID> = []
     @Published private(set) var isSynthesizingPrompt = false
+    @Published var isShowingPreferences: Bool = false
     @Published var preferencesSelectedTab: Int = 0
     @Published var selectedPreferencesPromptID: String = PromptTemplate.meetingNotesID
     @Published var expandExampleBuilderInPreferences: Bool = false
@@ -330,6 +331,31 @@ final class AppViewModel: ObservableObject {
         LicenseManager.deactivate()
         self.verifiedLicense = nil
         self.showTransientToast("License removed from this Mac")
+    }
+
+    func quitApplication() {
+        if isRecording {
+            _ = try? captureEngine.stop()
+            isRecording = false
+        }
+        stopPlayback()
+        pillController.hide()
+        isShowingPreferences = false
+
+        for window in NSApplication.shared.windows {
+            for sheet in window.sheets {
+                window.endSheet(sheet)
+                sheet.orderOut(nil)
+            }
+            window.makeFirstResponder(nil)
+            window.orderOut(nil)
+        }
+
+        CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+        NSApplication.shared.terminate(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            exit(0)
+        }
     }
 
     private func ensureAICLIAllowedOrReport() -> Bool {

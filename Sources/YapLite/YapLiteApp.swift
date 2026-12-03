@@ -3,13 +3,38 @@ import SwiftUI
 
 extension Notification.Name {
     static let ooBriefOpenURL = Notification.Name("org.onlyoffline.oobrief.openURL")
+    static let ooBriefShowStudio = Notification.Name("org.onlyoffline.oobrief.showStudio")
 }
 
 final class YapAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             NotificationCenter.default.post(name: .ooBriefOpenURL, object: url)
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            NotificationCenter.default.post(name: .ooBriefShowStudio, object: nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // End any open modal sheets (such as Preferences) so AppKit never cancels Quit
+        for window in sender.windows {
+            for sheet in window.sheets {
+                window.endSheet(sheet)
+                sheet.orderOut(nil)
+            }
+            window.makeFirstResponder(nil)
+        }
+        return .terminateNow
     }
 }
 
@@ -17,6 +42,7 @@ final class YapAppDelegate: NSObject, NSApplicationDelegate {
 struct OOBriefApp: App {
     @NSApplicationDelegateAdaptor(YapAppDelegate.self) private var appDelegate
     @StateObject private var viewModel = AppViewModel()
+    @Environment(\.openWindow) private var openWindow
 
     init() {
         // Enforce telemetry opt-out across any underlying libraries or child processes
@@ -26,6 +52,50 @@ struct OOBriefApp: App {
     }
 
     var body: some Scene {
+        Window("OO Brief", id: "studio") {
+            TranscriptStudioView(viewModel: viewModel)
+                .onOpenURL { url in
+                    viewModel.handleIncomingURL(url)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .ooBriefShowStudio)) { _ in
+                    openWindow(id: "studio")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+        }
+        .defaultSize(width: 1060, height: 640)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Preferences…") {
+                    openWindow(id: "studio")
+                    NSApp.activate(ignoringOtherApps: true)
+                    viewModel.isShowingPreferences = true
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    openWindow(id: "studio")
+                    NSApp.activate(ignoringOtherApps: true)
+                    viewModel.preferencesSelectedTab = 2
+                    viewModel.isShowingPreferences = true
+                    viewModel.checkForAppUpdates(manual: true)
+                }
+            }
+            CommandGroup(after: .newItem) {
+                Button("Import Audio…") {
+                    viewModel.importAndTranscribeFile()
+                }
+                .keyboardShortcut("o", modifiers: .command)
+                .disabled(viewModel.isBusy || viewModel.isRecording)
+            }
+            CommandGroup(replacing: .appTermination) {
+                Button("Quit OO Brief") {
+                    viewModel.quitApplication()
+                }
+                .keyboardShortcut("q", modifiers: .command)
+            }
+        }
+
         MenuBarExtra {
             MenuBarPopoverView(viewModel: viewModel)
         } label: {
@@ -38,13 +108,5 @@ struct OOBriefApp: App {
             }
         }
         .menuBarExtraStyle(.window)
-
-        Window("OO Brief", id: "studio") {
-            TranscriptStudioView(viewModel: viewModel)
-                .onOpenURL { url in
-                    viewModel.handleIncomingURL(url)
-                }
-        }
-        .defaultSize(width: 1060, height: 640)
     }
 }
