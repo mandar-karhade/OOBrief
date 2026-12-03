@@ -33,7 +33,10 @@ relaunch:
 	pkill -ix yaplite 2>/dev/null || true
 	pkill -ix myyap 2>/dev/null || true
 	sleep 0.5
-	open ./dist/OOBrief.app
+	rm -rf /Applications/OOBrief.app
+	cp -R ./dist/OOBrief.app /Applications/OOBrief.app
+	/System/Library/CoreServices/pbs -update >/dev/null 2>&1 || true
+	open /Applications/OOBrief.app
 
 clean:
 	swift package clean

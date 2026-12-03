@@ -182,6 +182,10 @@ struct TranscriptStudioView: View {
                             onExportMarkdown: {
                                 exportMarkdownBundle(for: session)
                             },
+                            onSpeakSession: {
+                                let textToRead = (session.geminiNotes ?? "").isEmpty ? session.plainText : (session.geminiNotes ?? session.plainText)
+                                viewModel.speakText(textToRead)
+                            },
                             onRevealFinder: {
                                 viewModel.revealAudioInFinder(for: session)
                             },
@@ -613,6 +617,27 @@ struct TranscriptStudioView: View {
                                             .textSelection(.enabled)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     }
+                                    .contextMenu {
+                                        Button("Speak with Kokoro") {
+                                            Task { @MainActor in
+                                                if case .text(let sel) = await SelectedTextGrabber.grabSelectedText() {
+                                                    viewModel.speakText(sel)
+                                                } else {
+                                                    viewModel.speakText(segment.text)
+                                                }
+                                            }
+                                        }
+                                        if viewModel.isSpeaking || viewModel.isPreparingTTS {
+                                            Button("Stop speaking") {
+                                                viewModel.stopSpeaking()
+                                            }
+                                        }
+                                        Divider()
+                                        Button("Copy line") {
+                                            AutoPasteService.copyToClipboard(segment.text)
+                                            showCopiedBadge("Copied line")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -779,6 +804,7 @@ private struct SessionTableRowView: View {
     let onRegenerateAI: () -> Void
     let onCopyFeedback: (String) -> Void
     let onExportMarkdown: () -> Void
+    let onSpeakSession: () -> Void
     let onRevealFinder: () -> Void
     let onDelete: () -> Void
 
@@ -975,6 +1001,9 @@ private struct SessionTableRowView: View {
             }
         }
         Divider()
+        Button("Speak with Kokoro") {
+            onSpeakSession()
+        }
         Button("Export Markdown file") {
             onExportMarkdown()
         }
@@ -1204,6 +1233,17 @@ private struct GeminiNotesPaneView: View {
                     StructuredMarkdownNotesView(markdown: notes)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 20)
+                        .contextMenu {
+                            Button("Speak with Kokoro") {
+                                Task { @MainActor in
+                                    if case .text(let sel) = await SelectedTextGrabber.grabSelectedText() {
+                                        NotificationCenter.default.post(name: .ooBriefSpeakText, object: sel)
+                                    } else {
+                                        NotificationCenter.default.post(name: .ooBriefSpeakText, object: notes)
+                                    }
+                                }
+                            }
+                        }
                 }
             } else if tier.allowsAICLI {
                 VStack(spacing: 12) {
@@ -1489,7 +1529,7 @@ struct PreferencesSheetView: View {
                     Toggle("Automatic updates", isOn: $viewModel.autoCheckUpdates)
                 }
 
-                Section("Read Aloud (Kokoro 82M)") {
+                Section {
                     Picker("Speak selection shortcut", selection: $viewModel.speakHotkeyPreset) {
                         ForEach(SpeakHotkeyPreset.allCases) { preset in
                             Text(preset.displayString).tag(preset)
@@ -1521,6 +1561,17 @@ struct PreferencesSheetView: View {
                         ForEach(TTSSpeedChoice.allCases) { s in
                             Text(s.title).tag(s)
                         }
+                    }
+                } header: {
+                    HStack(spacing: 6) {
+                        Text("Read Aloud (Kokoro 82M)")
+                        Spacer()
+                        Circle()
+                            .fill(viewModel.isTTSWarmInRAM ? YapTheme.positive : YapTheme.ember)
+                            .frame(width: 6, height: 6)
+                        Text(viewModel.isTTSWarmInRAM ? "Ready" : "Loading…")
+                            .font(YapTheme.Font.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }

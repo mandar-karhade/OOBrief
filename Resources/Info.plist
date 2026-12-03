@@ -52,12 +52,14 @@
             <key>NSMenuItem</key>
             <dict>
                 <key>default</key>
-                <string>Speak with OO Brief</string>
+                <string>Speak with Kokoro</string>
             </dict>
             <key>NSMessage</key>
             <string>speakSelectedTextService</string>
             <key>NSPortName</key>
             <string>OOBrief</string>
+            <key>NSRequiredContext</key>
+            <dict/>
             <key>NSSendTypes</key>
             <array>
                 <string>NSStringPboardType</string>

@@ -135,6 +135,7 @@ final class AppViewModel: ObservableObject {
     @Published var accessibilityBanner: String? = nil
     @Published private(set) var isSpeaking: Bool = false
     @Published private(set) var isPreparingTTS: Bool = false
+    @Published private(set) var isTTSWarmInRAM: Bool = false
     @Published private(set) var ttsDownloadProgress: Double? = nil
     @Published private(set) var speakingPreviewText: String = ""
     @Published private(set) var toastMessage: String? = nil
@@ -280,6 +281,9 @@ final class AppViewModel: ObservableObject {
         bindIncomingURLObserver()
         bindIncomingSpeakServiceObserver()
         warmUpModelSilently()
+        kokoroService.preloadSilently { [weak self] in
+            self?.isTTSWarmInRAM = true
+        }
         if self.autoCheckUpdates {
             checkForAppUpdates(manual: false)
         }
@@ -580,11 +584,15 @@ final class AppViewModel: ObservableObject {
 
         stopPlayback()
         errorMessage = nil
-        isPreparingTTS = true
+        let warm = kokoroService.isWarmInRAM
+        isTTSWarmInRAM = warm
+        isPreparingTTS = !warm
         isSpeaking = false
         ttsDownloadProgress = nil
-        speakingPreviewText = "Preparing voice…"
-        pillController.update(viewModel: self)
+        if !warm {
+            speakingPreviewText = "Loading Kokoro voice…"
+            pillController.update(viewModel: self)
+        }
 
         kokoroService.speak(
             rawText: trimmed,
@@ -599,6 +607,7 @@ final class AppViewModel: ObservableObject {
             },
             onSpeakingChunk: { [weak self] preview in
                 guard let self else { return }
+                self.isTTSWarmInRAM = true
                 self.isPreparingTTS = false
                 self.ttsDownloadProgress = nil
                 self.isSpeaking = true

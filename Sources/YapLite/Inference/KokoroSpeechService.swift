@@ -1,8 +1,73 @@
 import AudioCommon
 import AVFoundation
+import CoreML
 import Foundation
 import KokoroTTS
 import NaturalLanguage
+
+/// Serializes Kokoro-82M download + warmup into a single shared in-flight task.
+private actor KokoroModelStore {
+    private var loadedModel: KokoroTTSModel?
+    private var loadingTask: Task<KokoroTTSModel, Error>?
+    private var progressSubscribers: [UUID: @Sendable (Double, String) -> Void] = [:]
+
+    var isWarm: Bool {
+        loadedModel != nil
+    }
+
+    func ensureLoaded(
+        onProgress: (@Sendable (Double, String) -> Void)? = nil
+    ) async throws -> KokoroTTSModel {
+        if let existing = loadedModel {
+            return existing
+        }
+
+        let subID = UUID()
+        if let onProgress {
+            progressSubscribers[subID] = onProgress
+        }
+        defer {
+            progressSubscribers.removeValue(forKey: subID)
+        }
+
+        if let inFlight = loadingTask {
+            return try await inFlight.value
+        }
+
+        let task = Task<KokoroTTSModel, Error> {
+            // `kokoro_5s.mlmodelc` requires `.cpuOnly` (Apple Silicon AMX/BNNS);
+            // `.all` and `.cpuAndGPU` fail Espresso/E5RT MIL compilation with error -14.
+            let model = try await KokoroTTSModel.fromPretrained(
+                modelId: KokoroTTSModel.defaultModelId,
+                voice: KokoroTTSModel.defaultVoice,
+                computeUnits: .cpuOnly,
+                warmUp: true
+            ) { fraction, status in
+                Task {
+                    await self.broadcastProgress(fraction, status)
+                }
+            }
+            return model
+        }
+        loadingTask = task
+
+        do {
+            let model = try await task.value
+            loadedModel = model
+            loadingTask = nil
+            return model
+        } catch {
+            loadingTask = nil
+            throw error
+        }
+    }
+
+    private func broadcastProgress(_ fraction: Double, _ status: String) {
+        for handler in progressSubscribers.values {
+            handler(fraction, status)
+        }
+    }
+}
 
 /// Bounded counter that limits how many synthesized audio chunks are buffered ahead of playback.
 private actor ChunkBackpressureGate {
@@ -48,10 +113,10 @@ private actor ChunkBackpressureGate {
 }
 
 final class KokoroSpeechService: @unchecked Sendable {
-    private let modelLock = NSLock()
-    private var cachedModel: KokoroTTSModel?
+    private let modelStore = KokoroModelStore()
+    private let stateLock = NSLock()
+    private var isWarmCachedFlag: Bool = false
 
-    private let playbackLock = NSLock()
     private var audioEngine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
     private var activeTask: Task<Void, Never>?
@@ -68,43 +133,39 @@ final class KokoroSpeechService: @unchecked Sendable {
         return fm.fileExists(atPath: coreMLPath) && fm.fileExists(atPath: vocabPath)
     }
 
-    private func ensureLoaded(
-        onProgress: @escaping @Sendable (Double, String) -> Void
-    ) async throws -> KokoroTTSModel {
-        modelLock.lock()
-        if let existing = cachedModel {
-            modelLock.unlock()
-            return existing
-        }
-        modelLock.unlock()
+    var isWarmInRAM: Bool {
+        stateLock.withLock { isWarmCachedFlag }
+    }
 
-        let loaded = try await KokoroTTSModel.fromPretrained(
-            modelId: KokoroTTSModel.defaultModelId,
-            voice: KokoroTTSModel.defaultVoice,
-            computeUnits: .all,
-            warmUp: true
-        ) { fraction, status in
-            onProgress(fraction, status)
+    /// Downloads (if needed) and warms up Kokoro-82M silently on app launch so speech is instant.
+    func preloadSilently(onReady: (@MainActor () -> Void)? = nil) {
+        Task.detached(priority: .utility) { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.modelStore.ensureLoaded()
+                self.stateLock.withLock { self.isWarmCachedFlag = true }
+                if let onReady {
+                    await onReady()
+                }
+            } catch {
+                // Silent background warmup failure will surface if user explicitly invokes speech
+            }
         }
-
-        modelLock.lock()
-        cachedModel = loaded
-        modelLock.unlock()
-        return loaded
     }
 
     func stop() {
-        playbackLock.lock()
-        activeGenerationID = UUID()
-        let taskToCancel = activeTask
-        let gateToClose = activeGate
-        let node = playerNode
-        let engine = audioEngine
-        activeTask = nil
-        activeGate = nil
-        playerNode = nil
-        audioEngine = nil
-        playbackLock.unlock()
+        let (taskToCancel, gateToClose, node, engine) = stateLock.withLock { () -> (Task<Void, Never>?, ChunkBackpressureGate?, AVAudioPlayerNode?, AVAudioEngine?) in
+            activeGenerationID = UUID()
+            let t = activeTask
+            let g = activeGate
+            let n = playerNode
+            let e = audioEngine
+            activeTask = nil
+            activeGate = nil
+            playerNode = nil
+            audioEngine = nil
+            return (t, g, n, e)
+        }
 
         taskToCancel?.cancel()
         if let gateToClose {
@@ -134,28 +195,27 @@ final class KokoroSpeechService: @unchecked Sendable {
 
         let genID = UUID()
         let gate = ChunkBackpressureGate(limit: 3)
+        let alreadyWarm = isWarmInRAM
 
-        playbackLock.lock()
-        activeGenerationID = genID
-        activeGate = gate
-        playbackLock.unlock()
+        stateLock.withLock {
+            activeGenerationID = genID
+            activeGate = gate
+        }
 
         let task = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             do {
-                let needsDownload = !Self.isModelCachedLocally
-                if needsDownload {
-                    await onPreparing(0.0, "Downloading Kokoro 82M voice…")
-                } else {
-                    await onPreparing(nil, "Preparing voice…")
+                if !alreadyWarm {
+                    let needsDownload = !Self.isModelCachedLocally
+                    await onPreparing(needsDownload ? 0.0 : nil, needsDownload ? "Downloading Kokoro voice…" : "Loading Kokoro voice…")
                 }
 
-                let model = try await self.ensureLoaded { fraction, _ in
-                    guard needsDownload else { return }
+                let model = try await self.modelStore.ensureLoaded { fraction, _ in
                     Task { @MainActor in
-                        onPreparing(fraction, "Downloading Kokoro 82M voice…")
+                        onPreparing(fraction, "Downloading Kokoro voice…")
                     }
                 }
+                self.stateLock.withLock { self.isWarmCachedFlag = true }
 
                 guard self.isCurrentGeneration(genID), !Task.isCancelled else { return }
 
@@ -172,16 +232,12 @@ final class KokoroSpeechService: @unchecked Sendable {
                 try engine.start()
                 player.play()
 
-                self.playbackLock.lock()
-                if self.activeGenerationID != genID || Task.isCancelled {
-                    self.playbackLock.unlock()
+                let attached = self.attachEngineIfCurrent(genID: genID, engine: engine, player: player)
+                if !attached || Task.isCancelled {
                     player.stop()
                     engine.stop()
                     return
                 }
-                self.audioEngine = engine
-                self.playerNode = player
-                self.playbackLock.unlock()
 
                 let voiceID = model.availableVoices.contains(voice.rawValue)
                     ? voice.rawValue
@@ -246,7 +302,6 @@ final class KokoroSpeechService: @unchecked Sendable {
                     }
                 }
 
-                // Wait asynchronously until all scheduled sentence buffers finish playing
                 await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                     completionGroup.notify(queue: .global(qos: .userInitiated)) {
                         cont.resume()
@@ -265,22 +320,32 @@ final class KokoroSpeechService: @unchecked Sendable {
             }
         }
 
-        playbackLock.lock()
-        activeTask = task
-        playbackLock.unlock()
+        stateLock.withLock {
+            if activeGenerationID == genID {
+                activeTask = task
+            } else {
+                task.cancel()
+            }
+        }
+    }
+
+    private func attachEngineIfCurrent(genID: UUID, engine: AVAudioEngine, player: AVAudioPlayerNode) -> Bool {
+        stateLock.withLock {
+            guard activeGenerationID == genID else { return false }
+            self.audioEngine = engine
+            self.playerNode = player
+            return true
+        }
     }
 
     private func isCurrentGeneration(_ id: UUID) -> Bool {
-        playbackLock.lock()
-        defer { playbackLock.unlock() }
-        return activeGenerationID == id
+        stateLock.withLock { activeGenerationID == id }
     }
 
     // MARK: - Markdown Stripping & Natural Sentence Segmentation
 
     static func cleanTextForSpeech(_ raw: String) -> String {
         var text = raw
-        // Convert Markdown links [title](url) -> title
         if let linkRegex = try? NSRegularExpression(pattern: #"\[([^\]]+)\]\([^)]+\)"#) {
             text = linkRegex.stringByReplacingMatches(
                 in: text,
@@ -288,7 +353,6 @@ final class KokoroSpeechService: @unchecked Sendable {
                 withTemplate: "$1"
             )
         }
-        // Strip fenced code block markers, inline backticks, heading hashes, bold/italic stars, and task checkboxes
         let patterns: [(String, String)] = [
             (#"```[a-zA-Z0-9_-]*"#, " "),
             (#"`+"#, ""),
@@ -331,7 +395,6 @@ final class KokoroSpeechService: @unchecked Sendable {
                         segments.append(sentence)
                     }
                 } else {
-                    // Sub-split very long sentences on clause boundaries for <150ms first-audio latency
                     let clauses = sentence.components(separatedBy: CharacterSet(charactersIn: ";:"))
                     for clause in clauses {
                         let c = clause.trimmingCharacters(in: .whitespacesAndNewlines)

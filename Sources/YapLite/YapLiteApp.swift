@@ -11,6 +11,7 @@ final class YapAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
     }
 
     @objc func speakSelectedTextService(
