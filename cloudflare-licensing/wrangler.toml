@@ -19,3 +19,8 @@ PRO_PRICE_LABEL = "$19 one-time"
 binding = "DB"
 database_name = "yaplite-users"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Native Cloudflare Email Service binding (works for any recipient on Workers Paid $5/mo;
+# on Workers Free $0/mo, leave commented out and set RESEND_API_KEY instead):
+# [[send_email]]
+# name = "EMAIL"

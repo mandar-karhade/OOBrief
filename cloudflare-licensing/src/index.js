@@ -110,38 +110,56 @@ export default {
         "free"
       );
 
-      if (!env.RESEND_API_KEY) {
-        return jsonResponse({ error: "Email delivery is not configured yet." }, 500);
-      }
+      const subjectLine = "Your YapLite Free Pass (1-hr × 50 meetings/mo)";
+      const htmlBody = `
+        <div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:520px;color:#1c1917;line-height:1.5">
+          <h2 style="margin-bottom:8px">Activate your YapLite Free Pass</h2>
+          <p>Click below on your Mac to unlock <strong>1-hour recordings &times; 50 meetings/month</strong>:</p>
+          <p style="margin:24px 0">
+            <a href="${magicLink}" style="background:#e06336;color:#fff;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:600;display:inline-block">
+              Activate in YapLite
+            </a>
+          </p>
+          <p style="font-size:13px;color:#57534e">Or copy &amp; paste this serial into <strong>YapLite &rarr; Preferences &rarr; License</strong>:</p>
+          <pre style="background:#f5f5f4;padding:10px;border-radius:6px;font-size:12px;overflow-x:auto">${serialKey}</pre>
+        </div>
+      `;
+      const textBody = `Activate your YapLite Free Pass (1-hr x 50 meetings/mo):\n\n${magicLink}\n\nOr paste this serial into YapLite -> Preferences -> License:\n${serialKey}`;
 
-      const emailRes = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.RESEND_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: env.FROM_EMAIL || "YapLite <noreply@yaplite.app>",
-          to: [email],
-          subject: "Your YapLite Free Pass (1-hr × 50 meetings/mo)",
-          html: `
-            <div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:520px;color:#1c1917;line-height:1.5">
-              <h2 style="margin-bottom:8px">Activate your YapLite Free Pass</h2>
-              <p>Click below on your Mac to unlock <strong>1-hour recordings &times; 50 meetings/month</strong>:</p>
-              <p style="margin:24px 0">
-                <a href="${magicLink}" style="background:#e06336;color:#fff;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:600;display:inline-block">
-                  Activate in YapLite
-                </a>
-              </p>
-              <p style="font-size:13px;color:#57534e">Or copy &amp; paste this serial into <strong>YapLite &rarr; Preferences &rarr; License</strong>:</p>
-              <pre style="background:#f5f5f4;padding:10px;border-radius:6px;font-size:12px;overflow-x:auto">${serialKey}</pre>
-            </div>
-          `,
-        }),
-      });
-
-      if (!emailRes.ok) {
-        return jsonResponse({ error: "Could not send verification email. Try again shortly." }, 502);
+      // Prefer native Cloudflare Email Service binding (`env.EMAIL`) when configured; fall back to Resend
+      if (env.EMAIL && typeof env.EMAIL.send === "function") {
+        try {
+          const senderEmail = (env.FROM_EMAIL || "noreply@yaplite.app").replace(/^.*<([^>]+)>.*$/, "$1");
+          await env.EMAIL.send({
+            from: { email: senderEmail, name: "YapLite" },
+            to: email,
+            subject: subjectLine,
+            html: htmlBody,
+            text: textBody,
+          });
+        } catch (e) {
+          return jsonResponse({ error: `Cloudflare Email failed: ${e.message || "send error"}` }, 502);
+        }
+      } else if (env.RESEND_API_KEY) {
+        const emailRes = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${env.RESEND_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            from: env.FROM_EMAIL || "YapLite <noreply@yaplite.app>",
+            to: [email],
+            subject: subjectLine,
+            html: htmlBody,
+            text: textBody,
+          }),
+        });
+        if (!emailRes.ok) {
+          return jsonResponse({ error: "Could not send verification email. Try again shortly." }, 502);
+        }
+      } else {
+        return jsonResponse({ error: "Email delivery (Cloudflare EMAIL binding or RESEND_API_KEY) is not configured yet." }, 500);
       }
 
       return jsonResponse({
