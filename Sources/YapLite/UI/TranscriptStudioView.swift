@@ -1550,7 +1550,7 @@ struct PreferencesSheetView: View {
                                 if viewModel.isSpeaking || viewModel.isPreparingTTS {
                                     viewModel.stopSpeaking()
                                 } else {
-                                    viewModel.speakText("Hi, this is \(viewModel.ttsVoice.shortName) speaking locally in crisp forty-four kilohertz studio audio.")
+                                    viewModel.speakText("Hi, this is \(viewModel.ttsVoice.shortName) running locally on your Mac.")
                                 }
                             }
                             .controlSize(.small)
@@ -1564,7 +1564,7 @@ struct PreferencesSheetView: View {
                     }
                 } header: {
                     HStack(spacing: 6) {
-                        Text("Read Aloud (Supertonic 44.1 kHz)")
+                        Text("Read Aloud (Kokoro)")
                         Spacer()
                         Circle()
                             .fill(viewModel.isTTSWarmInRAM ? YapTheme.positive : YapTheme.ember)

@@ -172,7 +172,7 @@ struct FloatingRecordingPillView: View {
             return "\(viewModel.captureMode.title) · \(viewModel.hotkeyPreset.displayString)"
         }
         if viewModel.isPreparingTTS {
-            return "Supertonic 44.1 kHz"
+            return "Kokoro 82M"
         }
         if viewModel.isSpeaking {
             let stopHint = viewModel.speakHotkeyPreset == .disabled ? "Click stop" : "\(viewModel.speakHotkeyPreset.displayString) to stop"

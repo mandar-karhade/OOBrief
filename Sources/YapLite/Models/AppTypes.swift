@@ -192,56 +192,24 @@ enum SpeakHotkeyPreset: String, CaseIterable, Codable, Identifiable {
 }
 
 enum TTSVoicePreset: String, CaseIterable, Codable, Identifiable {
-    case f2 = "F2"
-    case f1 = "F1"
-    case f3 = "F3"
-    case f4 = "F4"
-    case f5 = "F5"
-    case m1 = "M1"
-    case m3 = "M3"
-    case m2 = "M2"
-    case m4 = "M4"
-    case m5 = "M5"
+    case afHeart = "af_heart"
+    case afBella = "af_bella"
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .f2:
-            return "Clara · Warm Female (F2)"
-        case .f1:
-            return "Nora · Broadcast Female (F1)"
-        case .f3:
-            return "Elena · Calm Female (F3)"
-        case .f4:
-            return "Maya · Confident Female (F4)"
-        case .f5:
-            return "Sienna · Low Female (F5)"
-        case .m1:
-            return "Marcus · Confident Male (M1)"
-        case .m3:
-            return "Liam · Warm Male (M3)"
-        case .m2:
-            return "Owen · Neutral Male (M2)"
-        case .m4:
-            return "Julian · Deep Male (M4)"
-        case .m5:
-            return "Theo · Narrative Male (M5)"
+        case .afHeart:
+            return "Heart (US Female · A)"
+        case .afBella:
+            return "Bella (US Female · A-)"
         }
     }
 
     var shortName: String {
         switch self {
-        case .f2: return "Clara"
-        case .f1: return "Nora"
-        case .f3: return "Elena"
-        case .f4: return "Maya"
-        case .f5: return "Sienna"
-        case .m1: return "Marcus"
-        case .m3: return "Liam"
-        case .m2: return "Owen"
-        case .m4: return "Julian"
-        case .m5: return "Theo"
+        case .afHeart: return "Heart"
+        case .afBella: return "Bella"
         }
     }
 }

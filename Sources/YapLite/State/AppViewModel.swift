@@ -42,13 +42,14 @@ final class AppViewModel: ObservableObject {
 
     @Published var ttsVoice: TTSVoicePreset {
         didSet {
-            UserDefaults.standard.set(ttsVoice.rawValue, forKey: "oobrief.supertonicVoice")
+            UserDefaults.standard.set(ttsVoice.rawValue, forKey: "oobrief.kokoroGradeAVoice")
         }
     }
 
     @Published var ttsSpeed: TTSSpeedChoice {
         didSet {
             UserDefaults.standard.set(ttsSpeed.rawValue, forKey: "oobrief.ttsSpeed")
+            kokoroService.updatePlaybackRate(ttsSpeed)
         }
     }
 
@@ -218,7 +219,7 @@ final class AppViewModel: ObservableObject {
         self.pasteBehavior = PasteBehavior(rawValue: defaults.string(forKey: "yaplite.pasteBehavior") ?? "") ?? .saveOnly
         self.hotkeyPreset = HotkeyPreset(rawValue: defaults.string(forKey: "yaplite.hotkeyPreset") ?? "") ?? .optionSpace
         self.speakHotkeyPreset = SpeakHotkeyPreset(rawValue: defaults.string(forKey: "oobrief.speakHotkeyPreset") ?? "") ?? .optionS
-        self.ttsVoice = TTSVoicePreset(rawValue: defaults.string(forKey: "oobrief.supertonicVoice") ?? "") ?? .f2
+        self.ttsVoice = TTSVoicePreset(rawValue: defaults.string(forKey: "oobrief.kokoroGradeAVoice") ?? "") ?? .afHeart
         self.ttsSpeed = TTSSpeedChoice(rawValue: defaults.string(forKey: "oobrief.ttsSpeed") ?? "") ?? .x1_0
         self.mossPrecision = MossPrecisionChoice(rawValue: defaults.string(forKey: "yaplite.mossPrecision") ?? "") ?? .int5
         self.enableEchoCancellation = defaults.bool(forKey: "yaplite.enableAEC")
