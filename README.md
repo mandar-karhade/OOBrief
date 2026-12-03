@@ -14,8 +14,8 @@ Part of the [**OnlyOffline**](https://onlyoffline.org/oobrief) suite (`OO Profes
 Requires macOS 15+ on Apple Silicon and Xcode (with Metal toolchain: `xcodebuild -downloadComponent MetalToolchain`).
 
 ```bash
-git clone https://github.com/mandar-karhade/YapLite.git
-cd YapLite
+git clone https://github.com/mandar-karhade/OOBrief.git
+cd OOBrief
 
 # Build release OOBrief.app bundle + distributable DMG
 make dmg

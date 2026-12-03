@@ -1,8 +1,8 @@
 cask "oobrief" do
-  version "0.1.0"
-  sha256 "3827a2c38708a690919348f40d53de223fd77915b9f01ac1422808ad9c9d9aee"
+  version "1.0.0"
+  sha256 "3076dc28961d5a9174eaed8d8d9a923c233508a73263a1d0abe47a891928f298"
 
-  url "https://github.com/mandar-karhade/YapLite/releases/download/v#{version}/OOBrief-#{version}-arm64.dmg"
+  url "https://github.com/mandar-karhade/OOBrief/releases/download/v#{version}/OOBrief-#{version}-arm64.dmg"
   name "OO Brief"
   desc "Local macOS call recorder, single-pass MLX speaker diarizer, and executive briefs"
   homepage "https://onlyoffline.org/oobrief"

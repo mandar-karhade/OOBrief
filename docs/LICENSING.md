@@ -52,10 +52,10 @@ swift scripts/license_tool.swift issue "buyer@example.com" lifetime
 
 ## 3. Building & Notarizing Releases (`UpdateChecker` Ready)
 
-Automatic background update checks default to **OFF** (`oobrief.autoCheckUpdates = false`) so `OO Brief` makes zero unexpected network requests on launch. Users can check manually anytime via **Preferences → License → Check for updates** (or opt in to automatic checks), which queries `https://api.github.com/repos/mandar-karhade/YapLite/releases/latest` against `CFBundleShortVersionString` in [`Resources/Info.plist`](../Resources/Info.plist).
+Automatic background update checks default to **OFF** (`oobrief.autoCheckUpdates = false`) so `OO Brief` makes zero unexpected network requests on launch. Users can check manually anytime via **Preferences → License → Check for updates** (or opt in to automatic checks), which queries `https://api.github.com/repos/mandar-karhade/OOBrief/releases/latest` against `CFBundleShortVersionString` in [`Resources/Info.plist`](../Resources/Info.plist).
 
 For every new version:
-1. Bump `CFBundleShortVersionString` (e.g. `0.2.0`) in `Resources/Info.plist`.
-2. Run `make notarize` to build, Developer ID–sign, notarize, and staple `dist/OOBrief-0.2.0-arm64.dmg`.
+1. Bump `CFBundleShortVersionString` (e.g. `1.1.0`) in `Resources/Info.plist`.
+2. Run `make notarize` to build, Developer ID–sign, notarize, and staple `dist/OOBrief-1.1.0-arm64.dmg`.
 3. Update `sha256` and `version` in [`packaging/oobrief.rb`](../packaging/oobrief.rb).
-4. Create a GitHub Release tagged `v0.2.0` and attach `dist/OOBrief-0.2.0-arm64.dmg`.
+4. Create a GitHub Release tagged `v1.1.0` and attach `dist/OOBrief-1.1.0-arm64.dmg`.

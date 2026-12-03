@@ -22,11 +22,11 @@ private struct GitHubReleasePayload: Decodable {
 }
 
 enum UpdateChecker {
-    static let releasesLatestAPIURL = URL(string: "https://api.github.com/repos/mandar-karhade/YapLite/releases/latest")!
+    static let releasesLatestAPIURL = URL(string: "https://api.github.com/repos/mandar-karhade/OOBrief/releases/latest")!
     private static let lastCheckDefaultsKey = "yaplite.lastAutoUpdateCheckTimestamp"
 
     static var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
     }
 
     static func shouldRunAutomaticCheck(now: Date = Date()) -> Bool {
