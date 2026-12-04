@@ -4,7 +4,11 @@
 
 Smallest local macOS meeting assistant with `~1 GB` native speaker diarization, custom briefs, and global Read Aloud (`⌥ S`). Apple-notarized and part of the [**OnlyOffline**](https://www.onlyoffline.org/oobrief/) suite.
 
-![OO Brief Studio showing local speaker transcript, custom Executive Brief, and global Option+S Read Aloud](docs/oobrief-preview.png)
+![OO Brief Studio showing compact session table, speaker-labeled transcript, and live recording pill](docs/oobrief-preview.png)
+
+| Capture & Model (`~1 GB` Diarizer + Kokoro Voices) | Prompts & AI ("Show, Don't Prompt" + Existing CLIs) |
+| :---: | :---: |
+| ![Capture & Model Preferences](docs/oobrief-settings-capture.png) | ![Prompts & AI Preferences](docs/oobrief-settings-prompts.png) |
 
 ## Install (macOS 15+ Apple Silicon)
 
