@@ -2,7 +2,7 @@
 
 **Every Call. Every Speaker. Zero Cloud.**
 
-Native, Apple-notarized macOS call recorder, single-pass local speaker diarizer, global Read Aloud (`⌥ S`), and custom meeting brief generator. Part of the [**OnlyOffline**](https://www.onlyoffline.org/oobrief/) suite.
+Smallest local macOS meeting assistant with `~1 GB` native speaker diarization, custom briefs, and global Read Aloud (`⌥ S`). Apple-notarized and part of the [**OnlyOffline**](https://www.onlyoffline.org/oobrief/) suite.
 
 ![OO Brief Studio showing local speaker transcript, custom Executive Brief, and global Option+S Read Aloud](docs/oobrief-preview.png)
 
