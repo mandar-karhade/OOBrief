@@ -4,8 +4,8 @@ cask "oobrief" do
 
   url "https://github.com/mandar-karhade/OOBrief/releases/download/v#{version}/OOBrief-#{version}-arm64.dmg"
   name "OO Brief"
-  desc "Local macOS call recorder, single-pass MLX speaker diarizer, and executive briefs"
-  homepage "https://onlyoffline.org/oobrief"
+  desc "Local macOS call recorder, speaker diarizer, global Read Aloud, and meeting briefs"
+  homepage "https://www.onlyoffline.org/oobrief/"
 
   depends_on macos: ">= :sequoia"
   depends_on arch: :arm64
