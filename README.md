@@ -11,11 +11,11 @@ Native, Apple-notarized macOS call recorder, single-pass local speaker diarizer,
 **Via Homebrew:**
 
 ```bash
-brew install --cask mandar-karhade/tap/oobrief
+brew install --cask onlyoffline-org/tap/oobrief
 ```
 
 **Direct Download (Apple Notarized `.dmg`):**
-- [**Download OOBrief-1.0.0-arm64.dmg**](https://github.com/mandar-karhade/OOBrief/releases/latest/download/OOBrief-1.0.0-arm64.dmg)
+- [**Download OOBrief-1.0.0-arm64.dmg**](https://github.com/onlyoffline-org/OOBrief/releases/latest/download/OOBrief-1.0.0-arm64.dmg)
 - [**Website & Plans (`onlyoffline.org/oobrief`)**](https://www.onlyoffline.org/oobrief/)
 
 ---
@@ -58,7 +58,7 @@ brew install --cask mandar-karhade/tap/oobrief
 Requires macOS 15+ on Apple Silicon and Xcode (with Metal toolchain: `xcodebuild -downloadComponent MetalToolchain`).
 
 ```bash
-git clone https://github.com/mandar-karhade/OOBrief.git
+git clone https://github.com/onlyoffline-org/OOBrief.git
 cd OOBrief
 
 # Build release OOBrief.app bundle + distributable DMG

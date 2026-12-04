@@ -22,7 +22,7 @@ private struct GitHubReleasePayload: Decodable {
 }
 
 enum UpdateChecker {
-    static let releasesLatestAPIURL = URL(string: "https://api.github.com/repos/mandar-karhade/OOBrief/releases/latest")!
+    static let releasesLatestAPIURL = URL(string: "https://api.github.com/repos/onlyoffline-org/OOBrief/releases/latest")!
     private static let lastCheckDefaultsKey = "yaplite.lastAutoUpdateCheckTimestamp"
 
     static var currentVersion: String {
